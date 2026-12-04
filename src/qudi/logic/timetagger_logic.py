@@ -3,6 +3,8 @@ import numpy as np
 import datetime as dt
 import matplotlib.pyplot as plt
 import os
+import threading
+import time
 from qudi.core.connector import Connector
 from qudi.core.configoption import ConfigOption
 from qudi.core.module import LogicBase
@@ -23,6 +25,8 @@ class TimeTaggerLogic(LogicBase):
     sigCounterDataChanged = QtCore.Signal(object)
     sigCorrDataChanged = QtCore.Signal(object)
     sigHistDataChanged = QtCore.Signal(object)
+    sigHistStateChanged = QtCore.Signal(object)
+    sigHistogramSessionRequest = QtCore.Signal(object)
     sigDumpSizeChanged = QtCore.Signal(object)
 
     sigUpdate = QtCore.Signal()
@@ -51,6 +55,12 @@ class TimeTaggerLogic(LogicBase):
         # locking for thread safety
         self.threadlock = Mutex()
         self.stopRequested = False
+        self._histogram_owner = None
+        self._histogram_started = None
+        self._hist_settings = None
+        self._histogram_tag_writer = None
+        self._hom_pair_measurement = None
+        self._hom_pair_active = False
 
     def on_activate(self):
         """ Initialisation performed during activation of the module.
@@ -88,6 +98,17 @@ class TimeTaggerLogic(LogicBase):
         self.trace_data = {}
         self.counter_params = self._timetagger._counter
         self.hist_params = self._timetagger._hist
+        self.hist = None
+        self.hist_toggled = False
+        # Validate configured names/channels before exposing them to the GUI.
+        self.histogram_triggers
+        self._hist_settings = {'hist': (
+            self.hist_params.get('bin_width', 50),
+            self.hist_params.get('record_length', 10),
+            self.hist_params['channels'][0], False),
+            'hist_trigger': self.default_histogram_trigger}
+        self.sigHistogramSessionRequest.connect(
+            self._handle_histogram_session, QtCore.Qt.QueuedConnection)
         self.corr_params  = self._timetagger._corr
         self.dump_channels = [1,2,3, 5, 8, 6]
         self._recorded_data = None
@@ -99,6 +120,20 @@ class TimeTaggerLogic(LogicBase):
     
     def on_deactivate(self):
         self._fit_config = self._fit_config_model.dump_configs()
+        if self._hom_pair_measurement is not None:
+            self._hom_pair_measurement.close()
+            self._hom_pair_measurement=None
+            self._hom_pair_active=False
+        if self._histogram_tag_writer is not None:
+            self._histogram_tag_writer.stop()
+            self._histogram_tag_writer = None
+        self._hist_poll_timer.stop()
+        if self.hist is not None:
+            self.hist.stop()
+            self.hist = None
+        self.hist_toggled = False
+        self._histogram_owner = None
+        self.sigHistogramSessionRequest.disconnect(self._handle_histogram_session)
         self._counter_poll_timer = None
         self._corr_poll_timer = None
         self._hist_poll_timer = None
@@ -140,20 +175,197 @@ class TimeTaggerLogic(LogicBase):
                 self.metadata.update([['corr', meta_dict]])
                 self._corr_poll_timer.start()
     
+    @property
+    def histogram_triggers(self):
+        """Named start inputs, with support for legacy single-trigger configs."""
+        params = self._constraints['hist']
+        triggers = params.get('trigger_channels')
+        if triggers is None:
+            triggers = {'Default': params['trigger_channel']}
+        if not isinstance(triggers, dict) or not triggers:
+            raise ValueError('hist.trigger_channels must be a nonempty name-to-channel mapping')
+        for name, channel in triggers.items():
+            if (not isinstance(name, str) or not name.strip()
+                    or isinstance(channel, bool) or not isinstance(channel, (int, np.integer))
+                    or channel == 0):
+                raise ValueError('Histogram triggers require names and nonzero integer TT channels')
+        return dict(triggers)
+
+    @property
+    def default_histogram_trigger(self):
+        triggers = self.histogram_triggers
+        default_channel = self._constraints['hist'].get('trigger_channel')
+        return next((name for name, channel in triggers.items() if channel == default_channel),
+                    next(iter(triggers)))
+
     def configure_hist(self, data):
-        self.hist_bin_width, self.hist_record_length, self.hist_channel, self.hist_toggled = data['hist']
-        self.hist_record_length *= 1e6
+        if self._histogram_owner is not None and data.get('hist_owner') != self._histogram_owner:
+            self.log.warning('Histogram is controlled by NuclearOps until the measurement stops')
+            return
+        bin_width, record_length, channel, toggled = data['hist']
+        triggers = self.histogram_triggers
+        trigger_name = data.get('hist_trigger', self.default_histogram_trigger)
+        if trigger_name not in triggers:
+            raise ValueError(f'Unknown histogram trigger: {trigger_name!r}')
+        trigger_channel = triggers[trigger_name]
+        bin_width = int(bin_width)
+        number_of_bins = int(record_length * 1e6 / bin_width) if bin_width > 0 else 0
+        if bin_width <= 0 or number_of_bins <= 0:
+            raise ValueError('Histogram bin width and number of bins must be positive')
 
-        if self.hist_toggled:
-            self.hist = self._timetagger.histogram(channel = self.hist_channel, 
-                                                   trigger_channel = self._constraints['hist']['trigger_channel'], 
-                                                   bin_width = int(self.hist_bin_width), 
-                                                   number_of_bins = int(self.hist_record_length/self.hist_bin_width))
+        with self.threadlock:
+            self._hist_poll_timer.stop()
+            if self.hist is not None:
+                self.hist.stop()
+                self.hist = None
+            self.hist_toggled = False
+            self.hist_bin_width = bin_width
+            self.hist_record_length = record_length * 1e6
+            self.hist_channel = channel
+            self.hist_trigger_name = trigger_name
+            self.hist_trigger_channel = trigger_channel
+            self._hist_settings = {'hist': (bin_width, record_length, channel, bool(toggled)),
+                                   'hist_trigger': trigger_name}
+            if toggled:
+                self.hist = self._timetagger.histogram(
+                    channel=channel, trigger_channel=trigger_channel,
+                    bin_width=bin_width, number_of_bins=number_of_bins)
+                self.hist_data = None
+                self._histogram_started = time.monotonic()
+                self.hist_toggled = True
+                self.metadata['hist'] = {
+                    'Histogram Channel': channel, 'Trigger Channel': trigger_channel,
+                    'Trigger Name': trigger_name, 'Bin Width': bin_width / 1e12,
+                    'Number of Bins': number_of_bins, 'Units': [(channel, 'Counts')]}
+                self._hist_poll_timer.start()
+        self.sigHistStateChanged.emit(self.histogram_state)
 
-            meta_dict = {'Histogram Channel': self.hist_channel, 'Trigger Channel': self._constraints['hist']['trigger_channel'], 
-                	    'Bin Width': int(self.hist_bin_width)/1e12, 'Number of Bins': int(self.hist_record_length/self.hist_bin_width), 'Units': [(self.hist_channel,'Counts')]}
-            self.metadata.update([['hist', meta_dict]])
-            self._hist_poll_timer.start()
+    @property
+    def histogram_state(self):
+        return {**(self._hist_settings or {}),
+                'owned': self._histogram_owner is not None,
+                'running': self.hist_toggled}
+
+    def histogram_session(self, action, owner, **parameters):
+        """Run histogram actions in the logic's Qt thread, including from NOPS workers."""
+        request = {'action': action, 'owner': owner, 'done': threading.Event(), **parameters}
+        if QtCore.QThread.currentThread() == self.thread():
+            self._handle_histogram_session(request)
+        else:
+            self.sigHistogramSessionRequest.emit(request)
+            if not request['done'].wait(30):
+                request['cancelled'] = True
+                raise TimeoutError('TimeTagger logic did not respond to histogram request')
+        if 'error' in request:
+            raise request['error']
+        return request.get('result')
+
+    @QtCore.Slot(object)
+    def _handle_histogram_session(self, request):
+        try:
+            if request.get('cancelled'):
+                return
+            owner, action = request['owner'], request['action']
+            if action == 'start':
+                if self._histogram_owner not in (None, owner):
+                    raise RuntimeError('Histogram is already controlled by another measurement')
+                if self._hist_settings is None:
+                    raise RuntimeError('Histogram settings are not initialized')
+                self._histogram_owner = owner
+                try:
+                    settings = dict(self._hist_settings)
+                    settings['hist'] = (*settings['hist'][:3], True)
+                    settings['hist_owner'] = owner
+                    self.configure_hist(settings)
+                except Exception:
+                    self._histogram_owner = None
+                    self.sigHistStateChanged.emit(self.histogram_state)
+                    raise
+            elif action in ('pairs_start','pairs_stop','pairs_release'):
+                if self._histogram_owner != owner:
+                    raise RuntimeError('Histogram session owner does not match')
+                if action=='pairs_release':
+                    if self._hom_pair_active:
+                        raise RuntimeError('Cannot release online HOM recorder during acquisition')
+                    if self._hom_pair_measurement is not None:
+                        self._hom_pair_measurement.close()
+                        self._hom_pair_measurement=None
+                        self.log.info('Online HOM native recorder released before scheduled pause')
+                elif action=='pairs_start':
+                    if self._hom_pair_active:
+                        raise RuntimeError('An online HOM measurement is already active')
+                    if self._hom_pair_measurement is None:
+                        from qudi.logic.self_hom_online import create_pair_measurement
+                        self._hom_pair_measurement=create_pair_measurement(self._timetagger.tagger,**request['options'])
+                    else:
+                        self._hom_pair_measurement.reset_block(**request['options'])
+                        self._hom_pair_measurement.start()
+                    self._hom_pair_active=True
+                    self.log.info('Online HOM recorder started (native object retained between blocks)')
+                elif self._hom_pair_active:
+                    measurement=self._hom_pair_measurement
+                    try:
+                        self._timetagger.tagger.sync()
+                    finally:
+                        try:measurement.stop()
+                        finally:self._hom_pair_active=False
+                    request['result']=measurement.engine
+                    self.log.info('Online HOM recorder stopped; data detached for saving')
+            elif action in ('tags_start', 'tags_stop'):
+                if self._histogram_owner != owner:
+                    raise RuntimeError('Histogram session owner does not match')
+                if action == 'tags_start':
+                    if self._histogram_tag_writer is not None:
+                        raise RuntimeError('A shot recording is already active')
+                    self._histogram_tag_writer = self._timetagger.write_into_file(
+                        request['filename'], request['channels'])
+                else:
+                    if self._histogram_tag_writer is not None:
+                        try:
+                            self._histogram_tag_writer.stop()
+                        finally:
+                            self._histogram_tag_writer = None
+            elif action in ('snapshot', 'stop'):
+                if self._histogram_owner != owner:
+                    raise RuntimeError('Histogram session owner does not match')
+                if action == 'stop':
+                    # Stop first so the final snapshot includes the complete run.
+                    try:
+                        self._hist_poll_timer.stop()
+                        if self._hom_pair_measurement is not None:
+                            self._hom_pair_measurement.close()
+                            self._hom_pair_measurement=None
+                            self._hom_pair_active=False
+                        try:
+                            if self._histogram_tag_writer is not None:
+                                self._histogram_tag_writer.stop()
+                        finally:
+                            self._histogram_tag_writer = None
+                            self.hist.stop()
+                        request['result'] = self._histogram_snapshot()
+                    finally:
+                        self.hist = None
+                        self.hist_toggled = False
+                        self._histogram_owner = None
+                        self._hist_settings['hist'] = (*self._hist_settings['hist'][:3], False)
+                        self.sigHistStateChanged.emit(self.histogram_state)
+                else:
+                    request['result'] = self._histogram_snapshot()
+            else:
+                raise ValueError(f'Unknown histogram action: {action}')
+        except Exception as exc:
+            request['error'] = exc
+        finally:
+            request['done'].set()
+
+    def _histogram_snapshot(self):
+        counts = np.asarray(self.hist.getData()).copy()
+        time_s = np.asarray(self.hist.getIndex(), dtype=float).copy() / 1e12
+        self.hist_data = (time_s, counts)
+        self.sigHistDataChanged.emit({'hist_data': self.hist_data})
+        metadata = dict(self.metadata['hist'])
+        metadata['Elapsed Time (s)'] = time.monotonic() - self._histogram_started
+        return {'time_s': time_s, 'counts': counts, 'metadata': metadata}
 
 
     def acquire_data_block(self):

@@ -4,11 +4,6 @@ import importlib
 import os
 from collections import OrderedDict
 
-from qm import qua
-from qm.qua import for_, infinite_loop_
-from qualang_tools.loops import from_array
-from qualang_tools.units import unit
-
 import qudi.hardware.OPX.OPX_utils as OPX_utils
 import qudi.hardware.OPX.program_container as pc
 import qudi.UserScripts.helpers.sequence_creation_helpers as sch
@@ -17,6 +12,10 @@ import qudi.UserScripts.helpers.shared as ush
 
 # import qudi.UserScripts.helpers.snippets_awg as sna
 import qudi.UserScripts.helpers.snippets_awg_OPX as sna
+from qm import qua
+from qm.qua import for_, infinite_loop_
+from qualang_tools.loops import from_array
+from qualang_tools.units import unit
 from qudi.logic.nuclear_ops_opx_utils import NuclearOpsOPXUtils
 from qudi.logic.NuclearOPs import NuclearOPs
 from qudi.logic.qudip_enhanced import *
@@ -108,7 +107,7 @@ def settings(pdc={}):
 
     nr_repeating_intergration: int = 5000
 
-    B_amp = np.arange(200, 300, 5)  # mT
+    # B_amp = np.arange(200, 300, 5)  # mT
     nuclear.parameters = OrderedDict(
         (
             # ("B_phi", [0]),

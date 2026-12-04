@@ -2,16 +2,15 @@ import importlib
 import os
 from collections import OrderedDict
 
-from qm import qua
-from qm.qua import for_each_, infinite_loop_
-from qualang_tools.units import unit
-
 import qudi.hardware.OPX.program_container as pc
 import qudi.UserScripts.helpers.sequence_creation_helpers as sch
 import qudi.UserScripts.helpers.shared as ush
 
 # import qudi.UserScripts.helpers.snippets_awg as sna
 import qudi.UserScripts.helpers.snippets_awg_OPX as sna
+from qm import qua
+from qm.qua import for_each_, infinite_loop_
+from qualang_tools.units import unit
 from qudi.hardware.OPX import OPX_utils
 from qudi.logic.nuclear_ops_opx_utils import NuclearOpsOPXUtils
 from qudi.logic.NuclearOPs import NuclearOPs
@@ -44,7 +43,7 @@ def ret_ret_mcas(pdc):
         qua_array_2 = ou.get_fast_sweep_qua_array(1)
 
         # tau = current_iterator_df["tau"].unique()[0]  # ns
-        # MW_freq = current_iterator_df["MW_f"].unique()[0]
+        MW_freq = current_iterator_df["MW_freq"].unique()[0]
         # MW_amp = current_iterator_df["MW_amp"].unique()[0]
         last_pulse = current_iterator_df["last_pulse"].unique()[0]
         init_state = current_iterator_df["init_state"].unique()[0]
@@ -54,7 +53,7 @@ def ret_ret_mcas(pdc):
             ou.init_program()
             sna.setup_laser_powers(mcas)
 
-            sna.set_IQ_freq(mcas)
+            sna.set_IQ_freq(mcas, MW_freq)
             ou.pause(10_000)
             with infinite_loop_(), for_each_(ou.i_1, qua_array_1):
                 with for_each_(ou.i_2, qua_array_2):
@@ -62,12 +61,12 @@ def ret_ret_mcas(pdc):
                     sna.crc(mcas)
                     sna.electron_init(mcas, init_state)
                     sna.ssr(mcas, state="e2" if init_state == "e1" else "e1")
-                    ou.pause(400)
+                    ou.pause(200)
                     #### Ramsey ###
                     sna.electron_gate(mcas, "pi/2")
                     ou.pause("tau", align_before=True)
                     sna.electron_gate(mcas, "pi/2", axis=last_pulse)
-                    ou.pause(400)
+                    ou.pause(200)
                     ###
                     sna.ssr(mcas, state=SSR_state)
                     sna.csr(mcas)
@@ -80,7 +79,7 @@ def ret_ret_mcas(pdc):
     return ret_mcas
 
 
-def settings(pdc={}):
+def settings(pdc={}, MW_freq_array=None):
     # ana_seq = [["init", "<", 1, 1, 0, 1], ["result", ">", 0, 1, 0, 1], ["init", ">", 3, 1, 0, 1]]
     ana_seq = [["init", "<", nuclear.setup_parameters.ssr.init_threshold, 1, 0, 1], ["result", ">", nuclear.setup_parameters.ssr.threshold, 1, 0, 1], ["init", ">", nuclear.setup_parameters.csr.csr_threshold, 1, 0, 1]]
     # ana_seq = [["result", ">", 1, 1, 0, 1]]
@@ -102,34 +101,22 @@ def settings(pdc={}):
     )
 
     # nuclear.x_axis_title = "Freq [MHz]"
-    # nuclear.analyze_type = 'consecutive'
-    nuclear.analyze_type = "average"  # experimental feature for the fast
-    nuclear.save_smartly = False  ## Doesnt save 0 in the trace only.
-    nuclear.no_trace = False  ##Doesnt save the trace
-
-    # PLE refocus
-    nuclear.do_ple_refocus_A1 = True
-    nuclear.lock_laser_to_wavemeter = True
-    nuclear.ple_refocus_interval = 2 * 60
-
-    # Confocal refocus
-    nuclear.do_confocal_refocus_red = False
-    nuclear.do_confocal_refocus_green = False
-    nuclear.confocal_refocus_interval = 10 * 60
-
-    nuclear.queue.gated_counter.trace.consecutive_valid_result_numbers = [0]
-    nuclear.queue.gated_counter.trace.average_results = False
 
     # MW_pulse_duration_array = np.arange(start=16, stop=20_200, step=200)
-    tau_array = np.arange(start=20, stop=1000, step=20)
-    nr_repeating_intergration: int = 300
+    tau_array = np.arange(start=20, stop=4_000, step=50)
+    MW_freq_array = np.linspace(nuclear.setup_parameters.electron.IQ_freq-3 * u.MHz, nuclear.setup_parameters.electron.IQ_freq+3 * u.MHz, 40)
+    # Optional MW IQ frequencies in Hz, e.g. np.arange(115, 118, 0.5) * u.MHz.
+    if MW_freq_array is None:
+        MW_freq_array = [nuclear.setup_parameters.electron.IQ_freq]
+    nr_repeating_intergration: int = 100
     # pi_pulse_laser_power = np.linspace(27, 400, 40) ** 2  # nW
     nuclear.parameters = OrderedDict(
         (
             ("sweeps", range(10)),
+            ("MW_freq", (MW_freq_array, "slow")),
             ("click_channel", [2]),
-            ("init_state", ["e1", "e2"]),
-            ("SSR_state", ["e1", "e2"]),
+            ("init_state", ["e1"]),
+            ("SSR_state", ["e1"]),
             ("last_pulse", ["x", "-x"]),
             ("tau", tau_array),
             ("cooldown_time", [500_000]),
@@ -154,6 +141,6 @@ def run_fun(abort, **kwargs):
     nuclear.queue.gated_counter.readout_duration = 1 * 1e6
     nuclear.hashed = False
     nuclear.debug_mode = False
-    settings()
+    settings(MW_freq_array=kwargs.get("MW_freq_array"))
     print("run_fun started")
     nuclear.run(abort)

@@ -1,0 +1,3 @@
+Init_state,raw_shots,selected_shots,assigned,correct,correct_given_assigned_and_true_state_pct,success_given_true_state_pct
+e1,10000,4491,4355,3688,84.68427095292768,96.97172122021821
+e2,10000,4114,3401,3381,99.41193766539253,82.66893534273214

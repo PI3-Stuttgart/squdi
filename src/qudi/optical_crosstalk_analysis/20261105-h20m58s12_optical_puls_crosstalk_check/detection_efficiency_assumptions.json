@@ -1,0 +1,39 @@
+{
+  "dataset": "F:\\Data\\NuclearOps\\Qinu\\optical_puls_crosstalk_check\\20261105-h20m58s12_optical_puls_crosstalk_check",
+  "selection": "prep_charge",
+  "method": "histogram",
+  "parameters": {
+    "excitation": 1.0,
+    "preparation": 1.0,
+    "snv_qe": 0.8,
+    "debye_waller": 0.57,
+    "branch_c": 0.7815,
+    "collect_c": 1.0,
+    "collect_d": 1.0,
+    "snv_waveguide": 0.4,
+    "direction": 1.0,
+    "path": 0.6,
+    "snspd": 0.955,
+    "other": 1.0,
+    "live": 1.0
+  },
+  "lifetime_ns": 5.0,
+  "emission_t0_ns": 196.375,
+  "collection_window_ns": [
+    200.0,
+    240.0
+  ],
+  "window_acceptance": 0.48416209616270295,
+  "snsdp_wavelength_note": "95.5% manufacturer claim at 1550 nm used as an uncalibrated proxy at 620 nm",
+  "unexplained_efficiency": 0.02782391515883913,
+  "unexplained_se_stat_only": 0.00017360250640628715,
+  "unexplained_loss": 0.9721760848411609,
+  "measured_net_per_shot": 0.0014079540550994,
+  "interpretation": "Combined unmodelled losses; not a waveguide-to-fiber coupling calibration",
+  "sources": {
+    "SnV quantum yield and lifetime": "https://doi.org/10.1103/PhysRevLett.119.253601",
+    "Debye-Waller factor": "https://doi.org/10.1088/1367-2630/ab6631",
+    "C/D branching": "https://arxiv.org/html/2511.05740v1",
+    "Photon Spot SDE and definition": "https://photonspot.com/pages/detectors.html"
+  }
+}

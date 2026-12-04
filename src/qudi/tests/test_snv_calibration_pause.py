@@ -10,6 +10,18 @@ import pandas as pd
 
 
 class ScheduledPauseTests(unittest.TestCase):
+    def test_native_cleanup_hook_runs_before_wait_and_once_per_pause(self):
+        order=[];abort=threading.Event()
+        measurement=SimpleNamespace(start_pause_time=1.75,end_pause_time=6.25,
+            queue=SimpleNamespace(log=Mock()),report_data_progress=Mock(),
+            prepare_scheduled_pause=lambda:order.append('release'))
+        clock=[datetime.datetime(2026,11,28,2),datetime.datetime(2026,11,28,3),datetime.datetime(2026,11,28,7)]
+        real=datetime.datetime
+        with patch('qudi.logic.NuclearOPs.datetime.datetime') as dt,patch.object(abort,'wait',side_effect=lambda timeout:order.append('wait')):
+            dt.now.side_effect=clock;dt.combine.side_effect=real.combine
+            self.assertTrue(NuclearOPs.checktime(measurement,abort))
+        self.assertEqual(order,['release','wait','wait'])
+
     def check_window(self, start, end, times, stop=False):
         measurement = SimpleNamespace(start_pause_time=start, end_pause_time=end,
                                       queue=SimpleNamespace(log=Mock()),
@@ -77,6 +89,7 @@ class ScheduledPauseTests(unittest.TestCase):
                     do_confocal_refocus_green=False, do_confocal_refocus_red=False,
                     current_iterator_df=frame, setup_rf=Mock(), hashed=False,
                     get_trace=Mock(), mark_completed_rows_done=Mock(),
+                    start_histogram_recording=Mock(),stop_histogram_recording=Mock(),
                     data=SimpleNamespace(df=frame), iterator_df_done=frame, pld=Mock(),
                     update_current_str=Mock(), session_meas_count=1,
                     save_dir="unused", stop_laser_lock=Mock())

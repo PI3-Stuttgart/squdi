@@ -1,0 +1,24 @@
+stage,factor,basis,source_or_assumption,cumulative
+Start,1.0,reference,One nominal optical excitation attempt,1.0
+"Ready &
+excited",1.0,assumption,Conditional preparation and excitation probability,1.0
+"SnV radiative
+quantum yield",0.8,literature,https://doi.org/10.1103/PhysRevLett.119.253601,0.8
+"ZPL
+fraction",0.57,literature,https://doi.org/10.1088/1367-2630/ab6631,0.45599999999999996
+"Collected
+C/D branches",1.0,literature,C/D weights from https://arxiv.org/html/2511.05740v1,0.45599999999999996
+"SnV to
+waveguide",0.4,user estimate,"40%, assumed conditional on selected emission",0.1824
+"Collected
+direction",1.0,assumption,Set 0.5 for one port of a symmetric bidirectional 40%,0.1824
+"Fiber to
+detector input",0.6,user estimate,"60%, excluding chip coupling and SNSPD SDE",0.10944
+"Photon Spot
+SDE proxy",0.955,proxy,1550 nm claim used as a proxy at 620 nm: https://photonspot.com/pages/detectors.html,0.10451519999999999
+"Other / detector
+availability",1.0,assumption,Do not duplicate losses already in ETA_PATH or SDE,0.10451519999999999
+"Collection
+window",0.48416209616270295,timing estimate,Instant pulse + exponential; ignores finite pulse width and detector jitter,0.05060229831286413
+"Unexplained
+efficiency",0.02782391515883913,inferred,Combined remaining losses; not attributed to any one interface or process,0.0014079540550994

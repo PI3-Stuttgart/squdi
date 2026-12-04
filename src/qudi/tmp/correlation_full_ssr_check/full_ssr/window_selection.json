@@ -1,0 +1,532 @@
+{
+  "raw_fz": 0.8676100294357556,
+  "raw_fz_se": 0.0014271623323613186,
+  "corrected_fz": 0.9614102910741062,
+  "corrected_fz_se": 0.0015639086032808037,
+  "corrected_fz_interval": [
+    0.9584461433274645,
+    0.9644760044318563
+  ],
+  "per_probe_corrected": [
+    [
+      [
+        0.03386468704391409,
+        0.4824783856152446
+      ],
+      [
+        0.4654640316193552,
+        0.018192895721486198
+      ]
+    ],
+    [
+      [
+        0.016806978466191003,
+        0.4856719592298126
+      ],
+      [
+        0.49041661244149315,
+        0.007104449862503355
+      ]
+    ]
+  ],
+  "total": 56394,
+  "definition": "F_Z = P(e1,late) + P(e2,early); not full Bell-state fidelity",
+  "model": "Joint multinomial MLE; one common spin-photon population across SSR probe runs",
+  "uncertainty": "Parametric bootstrap of photon-heralded counts and calibration assignment counts",
+  "analysis_mode": "full_ssr",
+  "collection_windows_ns": {
+    "early": [
+      139.71433094106837,
+      165.21433094106837
+    ],
+    "late": [
+      551.701026020594,
+      576.951026020594
+    ]
+  },
+  "count_settings": {
+    "apply_init_cut": false,
+    "apply_csr_cut": false,
+    "full_ssr": true,
+    "initial_max": 2.0,
+    "ssr_threshold": 0.0,
+    "final_min": 1.0,
+    "photon_threshold": 0.0,
+    "exactly_one": true
+  },
+  "calibration_record": {
+    "schema_version": 1,
+    "status": "available",
+    "calibration": {
+      "schema_version": 1,
+      "timestamp_utc": "2026-11-19T16:51:43.085297+00:00",
+      "source_run": "C:\\Users\\yy3\\git\\squdi\\src\\qudi\\log\\transition_tracker_log\\snv_calibration_runs\\ssr/20261119-h17m50s35_SnV_SSR_fidelity_calibration",
+      "effective_settings": {
+        "ssr": {
+          "threshold": 1,
+          "init_threshold": 1,
+          "duration": 100000,
+          "laser_power_A1": 10.0,
+          "laser_power_B2": 10.0
+        },
+        "electron_init": {
+          "duration": 200000,
+          "laser_power_A1": 10.0,
+          "laser_power_B2": 10.0
+        },
+        "csr": {
+          "duration": 200000,
+          "laser_power_A1": 10.0,
+          "laser_power_B2": 10.0,
+          "csr_threshold": 5,
+          "use_crc_threshold": false
+        },
+        "crc": {
+          "laser_power_A1": 10.0,
+          "laser_power_B2": 10.0,
+          "repump_laser": "Laser_520",
+          "laser_power_repump": 10000.0,
+          "laser_power_repump_450": 20000.0,
+          "probe_len": 200000,
+          "repump_len": 100000,
+          "threshold": 16,
+          "threshold_repump": 2,
+          "wait_before_repump": 200,
+          "wait_after_repump": 200,
+          "max_attempts": 1000,
+          "SPCM_channel": "SPCM1"
+        }
+      },
+      "setup_parameters": {
+        "general": {
+          "override_operation_powers": true,
+          "laser_power_A1": 10.0,
+          "laser_power_B2": 10.0,
+          "pause_after_power": 1000,
+          "tt_trigger_length": 20
+        },
+        "measurement": {
+          "analyze_type": "average",
+          "consecutive_valid_result_numbers": [
+            0
+          ],
+          "average_results": false,
+          "save_smartly": false,
+          "no_trace": false,
+          "save_trace_efficient": true
+        },
+        "digital_delays": {
+          "gate_trigger": 821,
+          "memory_trigger": 821,
+          "laser_620_det_marker": 348,
+          "laser_620_marker": 250,
+          "laser_520_aom": 335,
+          "laser_520_laser": 335,
+          "laser_450_laser": 680,
+          "laser_620_pi_ppg": 570
+        },
+        "smiq": {
+          "frequency_ghz": 4.1,
+          "power_dbm": -14.0,
+          "frequency_tolerance_hz": 1.0,
+          "power_tolerance_dbm": 0.01
+        },
+        "electron": {
+          "IQ_freq": 268166567,
+          "electron_rabi_period": 480,
+          "electron_pi_duration": 240,
+          "electron_pi_half_duration": 120,
+          "electron_pi_opx_amp": 76,
+          "electron_pi_half_opx_amp": 76,
+          "electron_rabi_opx_amp": 76
+        },
+        "crc": {
+          "laser_power_A1": 25.0,
+          "laser_power_B2": 25.0,
+          "repump_laser": "Laser_520",
+          "laser_power_repump": 10000.0,
+          "laser_power_repump_450": 20000.0,
+          "probe_len": 200000,
+          "repump_len": 100000,
+          "threshold": 16,
+          "threshold_repump": 2,
+          "wait_before_repump": 200,
+          "wait_after_repump": 200,
+          "max_attempts": 1000,
+          "SPCM_channel": "SPCM1"
+        },
+        "csr": {
+          "duration": 200000,
+          "laser_power_A1": 25.0,
+          "laser_power_B2": 25.0,
+          "csr_threshold": 5,
+          "use_crc_threshold": false
+        },
+        "ssr": {
+          "threshold": 1,
+          "init_threshold": 1,
+          "state": "e1",
+          "duration": 100000,
+          "laser_power_A1": 25.0,
+          "laser_power_B2": 25.0
+        },
+        "electron_init": {
+          "state": "e1",
+          "duration": 200000,
+          "laser_power_A1": 25.0,
+          "laser_power_B2": 25.0
+        },
+        "ple_refocus": {
+          "do_ple_refocus_A1": true,
+          "lock_laser_to_wavemeter": true,
+          "ple_refocus_interval": 3600,
+          "use_gui_powers": true,
+          "do_green_repump": true,
+          "laser_power_A1": 25.0,
+          "laser_power_B2": 25.0,
+          "laser_power_repump": 50000.0
+        },
+        "confocal_refocus": {
+          "do_confocal_refocus_red": false,
+          "do_confocal_refocus_green": false,
+          "confocal_refocus_interval": 600
+        },
+        "optical_pi_pulse": {
+          "couting_duration": 16,
+          "laser_power": 1368.4208742211283,
+          "pulse_duration": 50,
+          "pi_power_percent": 90.0
+        }
+      },
+      "results": {
+        "e1": {
+          "complete": true,
+          "matrix": [
+            [
+              0.8026,
+              0.0106
+            ],
+            [
+              0.1974,
+              0.9894
+            ]
+          ],
+          "counts": [
+            [
+              4013,
+              53
+            ],
+            [
+              987,
+              4947
+            ]
+          ],
+          "row_labels": [
+            "answer e1",
+            "answer e2"
+          ],
+          "column_labels": [
+            "prepared e1",
+            "prepared e2"
+          ],
+          "e1_fidelity": 0.8026,
+          "e2_fidelity": 0.9894,
+          "e1_standard_error": 0.005629089446793327,
+          "e2_standard_error": 0.0014482845024372838,
+          "balanced_fidelity": 0.8959999999999999,
+          "balanced_standard_error": 0.002906207838403854,
+          "raw_trials": [
+            5000,
+            5000
+          ],
+          "selected_trials": [
+            5000,
+            5000
+          ],
+          "acceptance_per_input": [
+            1.0,
+            1.0
+          ],
+          "balanced_acceptance": 1.0,
+          "assignment_success_selected": 1.0,
+          "histograms": {
+            "e1": [
+              987,
+              771,
+              649,
+              547,
+              447,
+              430,
+              324,
+              212,
+              181,
+              141,
+              107,
+              81,
+              54,
+              29,
+              16,
+              10,
+              8,
+              3,
+              1,
+              1,
+              0,
+              1
+            ],
+            "e2": [
+              4947,
+              34,
+              5,
+              2,
+              1,
+              1,
+              1,
+              2,
+              2,
+              1,
+              2,
+              1,
+              1
+            ]
+          }
+        },
+        "e2": {
+          "complete": true,
+          "matrix": [
+            [
+              0.9914,
+              0.1876
+            ],
+            [
+              0.0086,
+              0.8124
+            ]
+          ],
+          "counts": [
+            [
+              4957,
+              938
+            ],
+            [
+              43,
+              4062
+            ]
+          ],
+          "row_labels": [
+            "answer e1",
+            "answer e2"
+          ],
+          "column_labels": [
+            "prepared e1",
+            "prepared e2"
+          ],
+          "e1_fidelity": 0.9914,
+          "e2_fidelity": 0.8124,
+          "e1_standard_error": 0.0013058361306075162,
+          "e2_standard_error": 0.0055209825212547085,
+          "balanced_fidelity": 0.9018999999999999,
+          "balanced_standard_error": 0.0028366554249679324,
+          "raw_trials": [
+            5000,
+            5000
+          ],
+          "selected_trials": [
+            5000,
+            5000
+          ],
+          "acceptance_per_input": [
+            1.0,
+            1.0
+          ],
+          "balanced_acceptance": 1.0,
+          "assignment_success_selected": 1.0,
+          "histograms": {
+            "e1": [
+              4957,
+              29,
+              3,
+              4,
+              1,
+              5,
+              1
+            ],
+            "e2": [
+              938,
+              760,
+              599,
+              489,
+              419,
+              389,
+              320,
+              264,
+              216,
+              166,
+              125,
+              93,
+              64,
+              48,
+              45,
+              21,
+              20,
+              12,
+              5,
+              3,
+              4
+            ]
+          }
+        }
+      },
+      "selection": {
+        "apply_init_cut": false,
+        "apply_csr_cut": false,
+        "init_operator": "<",
+        "init_threshold": 1,
+        "csr_operator": ">",
+        "csr_threshold": 5
+      },
+      "decision_rule": {
+        "bright_operator": ">=",
+        "threshold": 1,
+        "bright_answer": "probed state",
+        "dark_answer": "opposite state"
+      },
+      "protocol": {
+        "gates": [
+          "opposite-state init check",
+          "SSR",
+          "final CSR"
+        ],
+        "init_check_duration_ns": 100000,
+        "wait_after_init_check_ns": 300,
+        "preparation_assumed_perfect": true,
+        "repetitions": 1000
+      }
+    },
+    "matches_tracker_settings": true,
+    "matches_run_settings": true,
+    "analysis_rule_matches_calibration": false,
+    "selection_matches_calibration": null,
+    "applicability_status": "settings_match_analysis_requires_review",
+    "differences": [],
+    "parameter_overrides": [],
+    "run_effective_settings": {
+      "ssr": {
+        "threshold": 1,
+        "init_threshold": 1,
+        "duration": 100000,
+        "laser_power_A1": 10.0,
+        "laser_power_B2": 10.0
+      },
+      "electron_init": {
+        "duration": 200000,
+        "laser_power_A1": 10.0,
+        "laser_power_B2": 10.0
+      },
+      "csr": {
+        "duration": 200000,
+        "laser_power_A1": 10.0,
+        "laser_power_B2": 10.0,
+        "csr_threshold": 5,
+        "use_crc_threshold": false
+      },
+      "crc": {
+        "laser_power_A1": 10.0,
+        "laser_power_B2": 10.0,
+        "repump_laser": "Laser_520",
+        "laser_power_repump": 10000.0,
+        "laser_power_repump_450": 20000.0,
+        "probe_len": 200000,
+        "repump_len": 100000,
+        "threshold": 16,
+        "threshold_repump": 2,
+        "wait_before_repump": 200,
+        "wait_after_repump": 200,
+        "max_attempts": 1000,
+        "SPCM_channel": "SPCM1"
+      }
+    },
+    "run_analysis_sequence": [
+      [
+        "init",
+        "<",
+        1,
+        1,
+        0,
+        1
+      ],
+      [
+        "init",
+        ">",
+        0,
+        1,
+        0,
+        1
+      ],
+      [
+        "init",
+        ">",
+        0,
+        1,
+        0,
+        1
+      ],
+      [
+        "result",
+        ">",
+        1,
+        1,
+        0,
+        1
+      ],
+      [
+        "init",
+        ">",
+        5,
+        1,
+        0,
+        1
+      ]
+    ],
+    "comparison_scope": "Effective tracker settings and known sweep overrides only. Script-local pulse arguments, selection equivalence, magnetic field, resonance drift and sequence history require independent verification. This record does not automatically correct results.",
+    "calibration_selection": {
+      "apply_init_cut": false,
+      "apply_csr_cut": false,
+      "init_operator": "<",
+      "init_threshold": 1,
+      "csr_operator": ">",
+      "csr_threshold": 5
+    },
+    "captured_at": "setup snapshot capture"
+  },
+  "calibration_source_dir": "C:\\Users\\yy3\\git\\squdi\\src\\qudi\\log\\transition_tracker_log\\snv_calibration_runs\\ssr\\20261119-h17m50s35_SnV_SSR_fidelity_calibration",
+  "acquisition_time_s": 27039.367000000002,
+  "threshold_bounds": {
+    "initial_max": [
+      1.0,
+      5.0
+    ],
+    "ssr_threshold": [
+      0.0,
+      12.0
+    ],
+    "final_min": [
+      0.0,
+      30.0
+    ],
+    "photon_threshold": [
+      0.0,
+      2.0
+    ]
+  },
+  "detection_window_bounds_ns": {
+    "early": [
+      126.71433094106837,
+      170.71433094106837
+    ],
+    "late": [
+      538.701026020594,
+      582.701026020594
+    ]
+  }
+}

@@ -10,10 +10,83 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT.parent))
-from qudi.logic.transition_tracker_settings import SetupParameterStore
+from qudi.logic.transition_tracker_settings import DIGITAL_DELAY_CHANNELS, SetupParameterStore
 
 
 class SettingsTests(unittest.TestCase):
+    def test_measurement_and_delay_defaults_migrate_and_persist(self):
+        document = json.loads(self.path.read_text())
+        for group in ("measurement", "digital_delays", "confocal_refocus"):
+            del document["parameters"][group]
+        for name in ("do_ple_refocus_A1", "lock_laser_to_wavemeter", "ple_refocus_interval"):
+            del document["parameters"]["ple_refocus"][name]
+        document["parameters"]["electron"]["electron_rabi_period"] = 320
+        self.path.write_text(json.dumps(document))
+        store = SetupParameterStore(self.path)
+        settings = store.snapshot()
+        self.assertEqual(vars(settings.measurement), dict(
+            analyze_type="average", consecutive_valid_result_numbers=[0], average_results=False,
+            save_smartly=False, no_trace=False, save_trace_efficient=True))
+        self.assertEqual(list(vars(settings.digital_delays)), list(DIGITAL_DELAY_CHANNELS))
+        self.assertEqual(list(vars(settings.digital_delays).values()),
+                         [826, 826, 348, 250, 335, 335, 680, 570, 0])
+        self.assertEqual(settings.ple_refocus.ple_refocus_interval, 120)
+        self.assertTrue(settings.ple_refocus.do_ple_refocus_A1)
+        self.assertTrue(settings.ple_refocus.lock_laser_to_wavemeter)
+        self.assertEqual(vars(settings.confocal_refocus), dict(
+            do_confocal_refocus_red=False, do_confocal_refocus_green=False,
+            confocal_refocus_interval=600))
+        self.assertEqual(settings.electron.electron_rabi_period, 320)
+        changes = {
+            "measurement": {"analyze_type": "consecutive", "consecutive_valid_result_numbers": [0, 1],
+                            "save_trace_efficient": False, "no_trace": True},
+            "digital_delays": {"gate_trigger": 823, "laser_620_pi_ppg": 580},
+            "ple_refocus": {"do_ple_refocus_A1": False, "ple_refocus_interval": 180},
+            "confocal_refocus": {"do_confocal_refocus_green": True},
+        }
+        store.update(changes)
+        restored = SetupParameterStore(self.path).snapshot().to_dict()
+        for group, fields in changes.items():
+            for name, value in fields.items():
+                self.assertEqual(restored[group][name], value)
+        self.assertEqual(settings.digital_delays.gate_trigger, 826)
+        self.assertEqual(settings.measurement.consecutive_valid_result_numbers, [0])
+
+    def test_list_settings_are_detached_and_invalid_edits_are_atomic(self):
+        values = [0, 1]
+        self.store.update({"measurement": {"consecutive_valid_result_numbers": values}})
+        values.append(2)
+        snapshot = self.store.snapshot()
+        snapshot.measurement.consecutive_valid_result_numbers.append(3)
+        self.assertEqual(self.store.snapshot().measurement.consecutive_valid_result_numbers, [0, 1])
+        before = self.path.read_bytes()
+        for changes in (
+            {"measurement": {"consecutive_valid_result_numbers": "0, 1"}},
+            {"measurement": {"consecutive_valid_result_numbers": [-1]}},
+            {"measurement": {"consecutive_valid_result_numbers": [True]}},
+            {"measurement": {"analyze_type": "unknown"}},
+            {"digital_delays": {"gate_trigger": -1}},
+            {"digital_delays": {"gate_trigger": 826.5}},
+        ):
+            with self.assertRaises(ValueError):
+                self.store.update(changes)
+            self.assertEqual(self.path.read_bytes(), before)
+
+    def test_qinu_scripts_do_not_override_shared_run_settings(self):
+        names = {"analyze_type", "save_smartly", "no_trace", "save_trace_efficient",
+                 "do_ple_refocus_A1", "lock_laser_to_wavemeter", "ple_refocus_interval",
+                 "do_confocal_refocus_red", "do_confocal_refocus_green", "confocal_refocus_interval",
+                 "consecutive_valid_result_numbers", "average_results"}
+        for path in (ROOT / "UserScripts/Qinu").rglob("*.py"):
+            source = path.read_text(encoding="utf-8")
+            self.assertNotIn("set_digital_delay", source, str(path))
+            for node in ast.walk(ast.parse(source)):
+                if isinstance(node, (ast.Assign, ast.AnnAssign)):
+                    targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+                    for target in targets:
+                        if isinstance(target, ast.Attribute):
+                            self.assertNotIn(target.attr, names, f"{path}:{node.lineno}")
+
     def test_crc_repump_settings_migrate_and_persist(self):
         document = json.loads(self.path.read_text())
         del document["parameters"]["crc"]["repump_laser"]

@@ -43,6 +43,11 @@ def ret_ret_mcas(pdc):
         qua_array_2 = ou.get_fast_sweep_qua_array(1)
         init_state = current_iterator_df["second_init_state"].unique()[0]
         SSR_state = current_iterator_df["SSR_state"].unique()[0]
+        init_power_nw = float(current_iterator_df["second_init_power_nw"].unique()[0])
+        # Initialization pumps the transition opposite to the target spin state.
+        init_laser = "Laser_620" if init_state == "e1" else "Laser_620_det"
+        general = ou.setup_parameters.general
+        readout_power_nw = general.laser_power_B2 if init_state == "e1" else general.laser_power_A1
 
         with qua.program() as myprog:
             ou.init_program()
@@ -59,7 +64,11 @@ def ret_ret_mcas(pdc):
                         duration="first_init_duration", set_laser_power=False,
                     )
                     sna.ssr(mcas, state=init_state, set_laser_power=False)
-                    sna.electron_init(mcas, init_state, duration="second_init_duration", set_laser_power=False)
+                    sna.electron_init(mcas, init_state, duration="second_init_duration",
+                                      laser_power_pump=init_power_nw, set_laser_power=True)
+                    # Restore the shared channel power before SSR/CSR and the next trial.
+                    ou.set_laser_power(init_laser, readout_power_nw,
+                                       pause_after=general.pause_after_power)
 
                     sna.ssr(mcas, SSR_state, set_laser_power=False)
 
@@ -90,30 +99,19 @@ def settings(pdc={}):
         meas_code=meas_code,
     )
 
-    # nuclear.analyze_type = 'consecutive'
-    nuclear.analyze_type = "average"  # experimental feature for the fast
-    nuclear.save_smartly = False  ## Doesnt save 0 in the trace only.
-    nuclear.no_trace = False  ##Doesnt save the trace
+    nr_repeating_intergration: int = 10_000
 
-    # PLE refocus
-    nuclear.do_ple_refocus_A1 = True
-    nuclear.ple_refocus_interval = 2 * 60  # in seconds
-    nuclear.lock_laser_to_wavemeter = True
-
-    nuclear.queue.gated_counter.trace.consecutive_valid_result_numbers = [0]
-    nuclear.queue.gated_counter.trace.average_results = False
-
-    nr_repeating_intergration: int = 3000
-
-    e2_init_duration = np.linspace(1, 1_000, 10) * 1e3  # ns
+    e2_init_duration = np.linspace(1, 200, 20) * 1e3  # ns
+    init_power_nw = [ 20.0, 50.0, 100.0]  # nW; second initialization only
     nuclear.parameters = OrderedDict(
         (
-            ("sweeps", range(2)),
+            ("sweeps", range(20)),
             ("first_init_duration", [3e6]),
             ("second_init_duration", e2_init_duration),
+            ("second_init_power_nw", (init_power_nw, "slow")),
             ("click_channel", [2]),
-            ("second_init_state", (["e1", "e2"], "slow")),
-            ("SSR_state", (["e1", "e2"], "slow")),
+            ("second_init_state", (["e2"], "slow")),
+            ("SSR_state", (["e2"], "slow")),
         )
     )
     nuclear.number_of_simultaneous_measurements = 1

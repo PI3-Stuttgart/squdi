@@ -1,0 +1,2 @@
+power_nw,duration_ns,split,fidelity,standard_error,e1_fidelity,e2_fidelity,success_selected,success_raw,e1_trials,e2_trials
+10,100000,validation,0.9071628390862994,0.0028497624559765556,0.8200508690122933,0.9942748091603053,1.0,0.9434,4718,4716

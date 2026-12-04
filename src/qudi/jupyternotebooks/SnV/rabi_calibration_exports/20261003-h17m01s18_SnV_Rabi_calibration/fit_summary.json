@@ -1,0 +1,16 @@
+{
+  "source_run": "C:\\Users\\yy3\\git\\squdi\\src\\qudi\\log\\transition_tracker_log\\snv_calibration_runs\\rabi\\20261003-h17m01s18_SnV_Rabi_calibration",
+  "model": "A sin^2(pi frequency_MHz time_us + phase_rad); fitted phase, zero baseline",
+  "power_model": "nu_inf * (1 - exp(-sqrt(relative_power)/amplitude_scale))",
+  "power_parameters": [
+    7.096617031900174,
+    0.41894184003060314
+  ],
+  "power_errors": [
+    0.012212114678315952,
+    0.001776103253168674
+  ],
+  "power_r_squared": 0.9990420868552958,
+  "power_reduced_chi_squared": 16.749709876903605,
+  "failed_time_fits": []
+}

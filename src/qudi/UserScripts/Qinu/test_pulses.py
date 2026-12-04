@@ -93,15 +93,6 @@ def ret_ret_mcas(pdc):
 
 
 def settings(pdc={}):
-    nuclear.queue.awg._qm.set_digital_delay("Gate_Trigger", "trigger", 815 * u.ns)  # 805 # 820
-    nuclear.queue.awg._qm.set_digital_delay("Memory_Trigger", "trigger", 815 * u.ns)  # 805 # 820
-    nuclear.queue.awg._qm.set_digital_delay("Laser_620_det", "marker", (248 + 100) * u.ns)
-    nuclear.queue.awg._qm.set_digital_delay("Laser_620", "marker", (150 + 100) * u.ns)
-    nuclear.queue.awg._qm.set_digital_delay("Laser_520", "AOM", (235 + 100) * u.ns)
-    nuclear.queue.awg._qm.set_digital_delay("Laser_520", "Laser", (235 + 100) * u.ns)
-    nuclear.queue.awg._qm.set_digital_delay("Laser_450", "Laser", (580 + 100) * u.ns)
-    nuclear.queue.awg._qm.set_digital_delay("Laser_620_pi", "ppg", 580 * u.ns) # 570
-
 
     # ana_seq = [["init", "<", 1, 1, 0, 1], ["result", ">", 0, 1, 0, 1], ["init", ">", 3, 1, 0, 1]]
     # ana_seq = [["init", "<", 1, 1, 0, 1], ["result", ">", 1, 1, 0, 1], ["init", ">", 5, 1, 0, 1]]
@@ -124,23 +115,6 @@ def settings(pdc={}):
     )
 
     # nuclear.x_axis_title = "Freq [MHz]"
-    # nuclear.analyze_type = 'consecutive'
-    nuclear.analyze_type = "average"  # experimental feature for the fast
-    nuclear.save_smartly = False  ## Doesnt save 0 in the trace only.
-    nuclear.no_trace = False  ##Doesnt save the trace
-    nuclear.save_trace_efficient = True
-    # PLE refocus
-    nuclear.do_ple_refocus_A1 = True
-    nuclear.lock_laser_to_wavemeter = True
-    nuclear.ple_refocus_interval = 2 * 60
-
-    # Confocal refocus
-    nuclear.do_confocal_refocus_red = False
-    nuclear.do_confocal_refocus_green = False
-    nuclear.confocal_refocus_interval = 10 * 60
-
-    nuclear.queue.gated_counter.trace.consecutive_valid_result_numbers = [0]
-    nuclear.queue.gated_counter.trace.average_results = False
 
     MW_pulse_duration_array = np.arange(start=50, stop=10_200, step=50)
     nr_repeating_intergration: int = 10_000_000
@@ -156,11 +130,8 @@ def settings(pdc={}):
             # ("MW_f", [-100 * u.MHz]),
             # ("sweee", [0] * 1000),
             # ("MW_amp", [1]),
-            ("pulse_shape_ppg", ["gaussian"]),
-            ("pulse_width_ppg", [1]),
-            ("pulse_delay_ppg", [0]),
             # ("cooldown_time", [1_000_000]),  # 10 ms
-            ("Laser_620_pi_power", ([""], "slow")),
+            ("Laser_620_pi_power", ([nuclear.setup_parameters.optical_pi_pulse.laser_power], "slow")),
         )
     )
     nuclear.number_of_simultaneous_measurements = 1  # len(MW_pulse_duration_array)

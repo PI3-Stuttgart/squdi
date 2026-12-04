@@ -14,6 +14,7 @@ from qm.qua import (
     save,
     time_tagging,
     update_frequency,
+    wait,
     while_,
 )
 from qudi.hardware.OPX.configuration import *
@@ -301,6 +302,8 @@ def ssr(
     duration: int | str | None = None,
     laser_power_probe: float | str | None = None,
     set_laser_power=False,
+    *,
+    emit_markers: bool = True,
 ) -> None:
     """Run single-shot readout on the selected red transition.
 
@@ -316,6 +319,7 @@ def ssr(
         duration: Probe duration in ns.
         laser_power_probe: Optional probe power override in nW, or a QUA key
             for the selected transition.
+        emit_markers: Emit external counter markers. False plays only the probe.
 
     Returns:
         None. The function emits QUA instructions into the active program.
@@ -334,10 +338,12 @@ def ssr(
                     power_nw=params.laser_power_A1,
                     pause_after=mcas.ou.setup_parameters.general.pause_after_power,
                 )
-            ou.gate_trigger()
+            if emit_markers:
+                ou.gate_trigger()
             ou.laser_pulse("Laser_620_det", params.duration)
             align()
-            ou.memory_trigger()
+            if emit_markers:
+                ou.memory_trigger()
 
         case QubitState.e2:
             if set_laser_power:
@@ -347,10 +353,12 @@ def ssr(
                     power_nw=params.laser_power_B2,
                     pause_after=mcas.ou.setup_parameters.general.pause_after_power,
                 )
-            ou.gate_trigger()
+            if emit_markers:
+                ou.gate_trigger()
             ou.laser_pulse("Laser_620", params.duration)
             align()
-            ou.memory_trigger()
+            if emit_markers:
+                ou.memory_trigger()
 
         case _:
             raise ValueError("Given state can not be readout")
@@ -363,7 +371,12 @@ def optical_pi_pulse(
     laser_power: float | str | None = None,  # nW
     set_laser_power=False,
 ) -> None:
-    """Run the optical pi pulse; leave its startup power unchanged by default."""
+    """Trigger the PPG while opening the 620-pi AOM gate.
+
+    pulse_duration is the OPX AOM gate length, not the PPG optical width.
+    PPG shape/width/delay are loaded from the run snapshot by NuclearOps.
+    Leave startup laser power unchanged unless explicitly requested.
+    """
     params = mcas.ou.setup_parameters.optical_pi_pulse
     params.update(
         couting_duration=couting_duration,
@@ -393,9 +406,13 @@ def electron_gate(
     electron_rabi_period: int | None = None,
     electron_rabi_opx_amp: int | None = None,
     align_elements: bool = True,
+    duration_ns: int | str | None = None,
 ):
     """Play a gate, optionally synchronizing all elements around it.
 
+    Defaults use independent saved pi/pi-half durations (physical ns) and amplitudes.
+    An explicit duration overrides them. An explicit electron_rabi_period is
+    retained only as a legacy calibration-sweep override and is quantized to 4 ns.
     Inside an MW-only strict-timing block use ``align_elements=False`` and
     synchronize outside that block, before preparation/readout boundaries.
     """
@@ -405,19 +422,79 @@ def electron_gate(
 
     match gate:
         case Gate.pi:
-            pulse_duration = params.electron_rabi_period / 2
+            pulse_duration = params.electron_pi_duration
+            gate_amplitude = params.electron_pi_opx_amp
+            divisor = 2
         case Gate.pi_half:
-            pulse_duration = params.electron_rabi_period / 4
+            pulse_duration = params.electron_pi_half_duration
+            gate_amplitude = params.electron_pi_half_opx_amp
+            divisor = 4
         case _:
             raise ValueError(f"Unknown electron gate: {gate!r}; use 'pi' or 'pi/2'.")
 
+    if electron_rabi_opx_amp is not None:
+        gate_amplitude = electron_rabi_opx_amp
+    if duration_ns is not None:
+        pulse_duration = duration_ns
+    elif electron_rabi_period is not None:
+        pulse_duration = int(electron_rabi_period/divisor/4)*4
+    if isinstance(pulse_duration,(int,float)) and (pulse_duration<20 or pulse_duration%4):
+        raise ValueError("Electron gate duration must be >=20 ns on the 4 ns clock grid.")
     pulse = axis.value if isinstance(axis, QubitAxis) else axis
     
     if align_elements:
         align()
-    ou.MW_pulse(duration_ns=pulse_duration, pulse=pulse, amplitude=params.electron_rabi_opx_amp/100)
+    ou.MW_pulse(duration_ns=pulse_duration, pulse=pulse, amplitude=gate_amplitude/100)
     if align_elements:
         align()
+
+
+def dd(mcas, sequence: str = "HahnEcho", tau: int | str = None, *, interpulse_cycles=None):
+    """Emit the DD pi-pulse list without alignment.
+
+    Normally ``tau`` is the half-gap in ns (or a sweep parameter name).
+    For strict-timing experiments, ``interpulse_cycles`` supplies the full
+    free gap between pi pulses in OPX cycles, precomputed before this block.
+    The caller owns the two endpoint waits and the pi/2 pulses.
+    """
+
+    match sequence:
+        case "HahnEcho":
+            pulses = ["x"]
+        case "XY2":
+            pulses = ["x", "y"]
+        case "XY4":
+            pulses = ["x", "y", "x", "y"]
+        case "XY8":
+            pulses = ["x", "y", "x", "y", "y", "x", "y", "x"]
+        case "XY16":
+            pulses = ["x", "y", "x", "y", "y", "x", "y", "x", "-x", "-y", "-x", "-y", "-y", "-x", "-y", "-x"]
+        case "XY32":
+            pulses = [
+                "x", "y", "x", "y", "y", "x", "y", "x", "-x", "-y", "-x", "-y", "-y", "-x", "-y", "-x",
+                "-x", "-y", "-x", "-y", "-y", "-x", "-y", "-x", "x", "y", "x", "y", "y", "x", "y", "x"
+            ]
+        case "XY64":
+            pulses = [
+                "x", "y", "x", "y", "y", "x", "y", "x", "-x", "-y", "-x", "-y", "-y", "-x", "-y", "-x",
+                "-x", "-y", "-x", "-y", "-y", "-x", "-y", "-x", "x", "y", "x", "y", "y", "x", "y", "x",
+                "-x", "-y", "-x", "-y", "-y", "-x", "-y", "-x", "x", "y", "x", "y", "y", "x", "y", "x",
+                "x", "y", "x", "y", "y", "x", "y", "x", "-x", "-y", "-x", "-y", "-y", "-x", "-y", "-x",
+            ]
+        case _:
+            raise ValueError(f"Unknown DD sequence: {sequence!r}; use 'HahnEcho', 'XY4', 'XY8', 'XY16', or 'XY32'")
+
+
+    for i, pulse in enumerate(pulses):
+        electron_gate(mcas, gate="pi", axis=pulse, align_elements=False)
+        if i < len(pulses) - 1:
+            if interpulse_cycles is not None:
+                wait(interpulse_cycles, "MW")
+            else:
+                mcas.ou.pause(tau, align_before=False, elements="MW")
+                mcas.ou.pause(tau, align_before=False, elements="MW")
+
+
 
 def set_IQ_freq(mcas, IQ_freq: int | None = None):
     params = mcas.ou.setup_parameters.electron

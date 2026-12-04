@@ -45,11 +45,12 @@ def ret_ret_mcas(pdc):
         MW_amp = current_iterator_df["MW_amp"].unique()[0]
         init_state = current_iterator_df["init_state"].unique()[0]
         SSR_state = current_iterator_df["SSR_state"].unique()[0]
+        MW_freq = current_iterator_df["MW_freq"].unique()[0]
 
         with qua.program() as myprog:
             ou.init_program()
             sna.setup_laser_powers(mcas)
-            sna.set_IQ_freq(mcas)
+            sna.set_IQ_freq(mcas, MW_freq)
 
             ou.pause(10_000)
             with infinite_loop_(), for_each_(ou.i_1, qua_array_1):
@@ -90,14 +91,6 @@ def settings(pdc={}):
     # ana_seq[3]: "nlp_per_point", number of laser pulses per point. N of repetitions.
     # ana_seq[4]: set to 100 --> no counts measured; set to 7 --> counts can be measured; --> delta - exclusion zone. n > threshold +delta, or n< threhold - delta.
     # ana_seq[5]: "number of results" --> ssr = cnot1 + laser1 + cnot2 + laser2, -> n=2, etc.. laser2-laser1,  histograms are centered around 0,
-    nuclear.queue.awg._qm.set_digital_delay("Gate_Trigger", "trigger", 823 * u.ns)  # 805
-    nuclear.queue.awg._qm.set_digital_delay("Memory_Trigger", "trigger", 823 * u.ns)  # 805
-    nuclear.queue.awg._qm.set_digital_delay("Laser_620_det", "marker", (248 + 100) * u.ns)
-    nuclear.queue.awg._qm.set_digital_delay("Laser_620", "marker", (150 + 100) * u.ns)
-    nuclear.queue.awg._qm.set_digital_delay("Laser_520", "AOM", (235 + 100) * u.ns)
-    nuclear.queue.awg._qm.set_digital_delay("Laser_520", "Laser", (235 + 100) * u.ns)
-    nuclear.queue.awg._qm.set_digital_delay("Laser_450", "Laser", (580 + 100) * u.ns)
-    nuclear.queue.awg._qm.set_digital_delay("Laser_620_pi", "ppg", 570 * u.ns)
     
     sch.settings(
         nuclear=nuclear,
@@ -108,27 +101,9 @@ def settings(pdc={}):
     )
 
     # nuclear.x_axis_title = "Freq [MHz]"
-    # nuclear.analyze_type = 'consecutive'
-    nuclear.analyze_type = "average"  # experimental feature for the fast
-    nuclear.save_smartly = False  ## Doesnt save 0 in the trace only.
-    nuclear.no_trace = False  ##Doesnt save the trace
-    nuclear.save_trace_efficient = True
-
-    # PLE refocus
-    nuclear.do_ple_refocus_A1 = True
-    nuclear.lock_laser_to_wavemeter = True
-    nuclear.ple_refocus_interval = 3 * 60
-
-    # Confocal refocus
-    nuclear.do_confocal_refocus_red = False
-    nuclear.do_confocal_refocus_green = False
-    nuclear.confocal_refocus_interval = 10 * 60
-
-    nuclear.queue.gated_counter.trace.consecutive_valid_result_numbers = [0]
-    nuclear.queue.gated_counter.trace.average_results = False
-
-    MW_pulse_duration_array = np.arange(start=16, stop=1_000, step=4)
-    #f_vec_array = np.arange(start=219 * u.MHz, stop=222.5 * u.MHz, step=0.5 * u.MHz)
+    import numpy as np
+    MW_pulse_duration_array = np.arange(start=16, stop=1000, step=8)
+    f_freq_array = np.linspace(nuclear.setup_parameters.electron.IQ_freq-15 * u.MHz, nuclear.setup_parameters.electron.IQ_freq+15 * u.MHz, 50)
     nr_repeating_intergration: int = 200
     # ntegrations_per_point = 500
     # pi_pulse_laser_power = np.linspace(27, 400, 40) ** 2  # nW
@@ -140,9 +115,10 @@ def settings(pdc={}):
             ("sweeps", range(5)),
             ("cooldown_time", [500_000]),  # 100 us
             ("MW_amp", [100]),
+            ("MW_freq", (f_freq_array, "slow")),
             ("click_channel", [2]),
-            ("init_state", ["e1", "e2"]),
-            ("SSR_state", ["e1"]),
+            ("init_state", ["e1"]),
+            ("SSR_state", ["e2"]),
             ("MW_pulse_len", MW_pulse_duration_array),
             # ("integrations_per_point", np.arange(0, integrations_per_point, 1)),
         )

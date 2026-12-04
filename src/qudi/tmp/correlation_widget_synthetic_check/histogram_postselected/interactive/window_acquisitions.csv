@@ -1,0 +1,3 @@
+file,sweep,SSR_state,charge_valid_shots,bright_ssr_shots,early,late
+synthetic_e1.npz,0,e1,15659,5838,942,1113
+synthetic_e2.npz,0,e2,15631,5880,819,1089

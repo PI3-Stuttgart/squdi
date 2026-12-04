@@ -75,7 +75,6 @@ def ret_ret_mcas(pdc):
                 # ou.pause(int(10e12))
 
         mcas.program = myprog
-        # mcas.qm.set_digital_delay("NV", "switch", (113 + 21 + 1_015) * u.ns)
         # mcas.qm.set_digital_buffer("NV", "switch", (27) * u.ns)
         return mcas
 
@@ -104,23 +103,6 @@ def settings(pdc={}):
     )
 
     # nuclear.x_axis_title = "Freq [MHz]"
-    # nuclear.analyze_type = 'consecutive'
-    nuclear.analyze_type = "average"  # experimental feature for the fast
-    nuclear.save_smartly = False  ## Doesnt save 0 in the trace only.
-    nuclear.no_trace = False  ##Doesnt save the trace
-
-    # PLE refocus
-    nuclear.do_ple_refocus_A1 = True
-    nuclear.lock_laser_to_wavemeter = True
-    nuclear.ple_refocus_interval = 2 * 60
-
-    # Confocal refocus
-    nuclear.do_confocal_refocus_red = False
-    nuclear.do_confocal_refocus_green = False
-    nuclear.confocal_refocus_interval = 1 * 60
-
-    nuclear.queue.gated_counter.trace.consecutive_valid_result_numbers = [0]
-    nuclear.queue.gated_counter.trace.average_results = False
 
     f_vec_array = np.arange(start=150 * u.MHz, stop=300 * u.MHz, step=1 * u.MHz)
     # MW_power_array = np.array([1.0, 0.7, 0.5, 0.2, 0.1])

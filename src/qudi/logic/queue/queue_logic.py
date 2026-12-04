@@ -788,7 +788,7 @@ class queue_logic(GenericLogic):
             # the next scheduler tick. Clear only work belonging to that stop.
             self._clear_pending_queue()
             self.thread.stop_request.clear()
-        names = {"odmr": "SnV_ODMR_refocus", "rabi": "SnV_Rabi_calibration"}
+        names = {"odmr": "SnV_ODMR_refocus", "rabi": "SnV_Rabi_calibration", "optical_power": "SnV_optical_power_Rabi_calibration", "ssr": "SnV_SSR_fidelity_calibration", "mw_gate": "SnV_MW_gate_timing_calibration", "mw_gate_amplitude": "SnV_MW_gate_amplitude_calibration"}
         name = names[kind]
         if any(name in step.name for step in self.script_queue):
             raise ValueError("This calibration is already queued or running.")
@@ -799,7 +799,7 @@ class queue_logic(GenericLogic):
         return status
 
     def _report_calibration_queue_status(self, script, status):
-        kind = {"SnV_ODMR_refocus": "odmr", "SnV_Rabi_calibration": "rabi"}.get(script.get("script_name"))
+        kind = {"SnV_ODMR_refocus": "odmr", "SnV_Rabi_calibration": "rabi", "SnV_optical_power_Rabi_calibration": "optical_power", "SnV_SSR_fidelity_calibration": "ssr", "SnV_MW_gate_timing_calibration": "mw_gate", "SnV_MW_gate_amplitude_calibration": "mw_gate_amplitude"}.get(script.get("script_name"))
         if kind is not None:
             self.snv_calibration_updated.emit(dict(kind=kind, status=status))
 

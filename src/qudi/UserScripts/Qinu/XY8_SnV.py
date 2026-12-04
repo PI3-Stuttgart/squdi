@@ -1,16 +1,18 @@
-"""Sweep complete XY blocks at fixed total free-evolution time.
+"""Sweep XY pulse counts and delays for dynamical-decoupling coherence curves.
 
 Based on Hahn_echo_SnV_new.py. Edit the scan controls in settings().
 num_pulses counts refocusing pi pulses, excluding the two pi/2 pulses.
 For N pulses the free gaps are tau, 2*tau, ..., 2*tau, tau, with
-tau = total_free_evolution_ns / (2*N). Microwave pulse durations are
-additional, so the full sequence duration grows slightly with N.
+tau = total_free_evolution_ns / (2*N). Select a common total-time grid
+or a direct tau grid in settings(); both axes are saved. Microwave pulse
+durations are additional to the reported total free-evolution time.
 """
 
 import importlib
 import os
 from collections import OrderedDict
 
+import numpy as np
 import qudi.hardware.OPX.program_container as pc
 import qudi.UserScripts.helpers.sequence_creation_helpers as sch
 import qudi.UserScripts.helpers.shared as ush
@@ -42,9 +44,47 @@ XY_PHASE_BLOCKS = {
 }
 
 
+def evolution_times_ns(sequence, num_pulses, scan_mode, scan_value):
+    """Return (end gap tau, total free time), both in physical ns.
+
+    The pi pulses are additional to total free time. Validate before QUA
+    converts ns to clock cycles, to avoid silently truncating delays.
+    """
+    if sequence not in XY_PHASE_BLOCKS:
+        raise ValueError("Choose XY4, XY8, or XY16")
+    if num_pulses <= 0 or int(num_pulses) != num_pulses or num_pulses % len(XY_PHASE_BLOCKS[sequence]):
+        raise ValueError("Pulse count must be a positive number of complete XY blocks")
+    if scan_mode == "tau":
+        tau_ns = float(scan_value)
+    elif scan_mode == "total_time":
+        tau_ns = float(scan_value) / (2 * num_pulses)
+    else:
+        raise ValueError("scan_mode must be 'tau' or 'total_time'")
+    if not np.isfinite(tau_ns) or tau_ns < 16 or tau_ns % 4:
+        raise ValueError("Every end gap tau must be >=16 ns and a multiple of 4 ns")
+    return int(tau_ns), int(2 * num_pulses * tau_ns)
+
+
+def add_evolution_times_to_iterator(nuclear, scan_mode):
+    """Store both timing axes in each measured row without an extra sweep."""
+    if not hasattr(nuclear, "_xy8_base_set_iterator_df"):
+        nuclear._xy8_base_set_iterator_df = nuclear.set_iterator_df
+    base = nuclear._xy8_base_set_iterator_df
+
+    def set_iterator_df():
+        base()
+        source = "tau_ns" if scan_mode == "tau" else "total_free_evolution_ns"
+        timings = [evolution_times_ns(row.sequence, row.num_pulses, scan_mode, getattr(row, source))
+                   for row in nuclear.iterator_df.itertuples(index=False)]
+        nuclear.iterator_df["tau_ns"] = [pair[0] for pair in timings]
+        nuclear.iterator_df["total_free_evolution_ns"] = [pair[1] for pair in timings]
+
+    nuclear.set_iterator_df = set_iterator_df
+
+
 def ret_ret_mcas(pdc):
     def ret_mcas(self, current_iterator_df, sequence_name=None):
-        sequence_name = "XY pulse-count sweep" if sequence_name is None else sequence_name
+        sequence_name = "XY coherence sweep" if sequence_name is None else sequence_name
         ou: NuclearOpsOPXUtils = self.queue.nuclear_ops_opx_utils
         mcas = pc.MultiChSeq(name=sequence_name, awg=self.queue.awg, ou=ou)
 
@@ -58,7 +98,7 @@ def ret_ret_mcas(pdc):
 
         # N refocusing pulses: tau at each end, 2*tau between pi pulses.
         # Total free-evolution time = 2*N*tau (excluding microwave pulses).
-        tau_ns = total_time_ns / (2 * num_pulses)
+        tau_ns, _ = evolution_times_ns(sequence, num_pulses, "total_time", total_time_ns)
         phase_block = XY_PHASE_BLOCKS[sequence]
         qua_array_1 = ou.get_fast_sweep_qua_array(0)
         qua_array_2 = ou.get_fast_sweep_qua_array(1)
@@ -113,10 +153,24 @@ def settings(pdc=None):
     # Edit these scan controls. Use pulse counts that are multiples of 4/8/16.
     sequence = "XY8"  # "XY4", "XY8", or "XY16"
     num_pulses_array = [8, 16, 32, 64, 128]  # For XY16 start at 16.
-    total_free_evolution_ns_array = [102_400]  # 102.4 us, held fixed as N changes.
-    # Multiple total times also allow a coherence-time scan for each pulse count.
-    # Every T/(2*N) must be >=16 ns and an exact multiple of the 4 ns OPX clock.
+    # Figure 2(c), Waas et al., https://arxiv.org/html/2607.12002v1:
+    # sweep evolution time for each N, then fit T2(N).
+    scan_mode = "total_time"  # "tau" directly sweeps the end gap instead.
+    # Common total-time grid for all N, quantized so each tau is exactly playable.
+    time_quantum_ns = int(np.lcm.reduce(8 * np.asarray(num_pulses_array, dtype=int)))
+    total_free_evolution_ns_array = np.unique(
+        np.rint(np.geomspace(4096, 4_096_000, 41) / time_quantum_ns).astype(int)
+        * time_quantum_ns
+    )  # 4.096 us to 4.096 ms; adjust to your center's coherence.
+    tau_ns_array = np.unique(4 * np.rint(np.geomspace(16, 32_000, 41) / 4).astype(int))
+    # For the previous fixed-time pulse-count scan, use total_time mode and [102_400].
+    # tau means end gap; pi-to-pi free gap is 2*tau; total free time is 2*N*tau.
     nr_repeating_integration = 1000
+
+    scan_values = tau_ns_array if scan_mode == "tau" else total_free_evolution_ns_array
+    for num_pulses in num_pulses_array:
+        for value in scan_values:
+            evolution_times_ns(sequence, num_pulses, scan_mode, value)
 
     ana_seq = [
         ["init", "<", nuclear.setup_parameters.ssr.init_threshold, 1, 0, 1],
@@ -128,33 +182,23 @@ def settings(pdc=None):
         pdc=pdc, meas_code=meas_code,
     )
 
-    nuclear.x_axis_title = "Number of refocusing pi pulses"
-    nuclear.analyze_type = "average"
-    nuclear.save_smartly = False
-    nuclear.no_trace = False
-    nuclear.save_trace_efficient = True
-    nuclear.do_ple_refocus_A1 = True
-    nuclear.lock_laser_to_wavemeter = True
-    nuclear.ple_refocus_interval = 2 * 60
-    nuclear.do_confocal_refocus_red = False
-    nuclear.do_confocal_refocus_green = False
-    nuclear.confocal_refocus_interval = 10 * 60
-    nuclear.queue.gated_counter.trace.consecutive_valid_result_numbers = [0]
-    nuclear.queue.gated_counter.trace.average_results = False
+    nuclear.x_axis_title = "Total free-evolution time [ns]"
 
-    # Slow sweep: build one pulse sequence for each N and total evolution time.
-    # The two preparation states and +/-X final pulses follow the Hahn script.
+    # Slow sweep: build one pulse sequence for each N and evolution time.
+    # The preparation/readout states and +/-X final pulses follow the Hahn script.
     nuclear.parameters = OrderedDict((
         ("sweeps", range(10)),
         ("click_channel", [2]),
-        ("init_state", (["e1", "e2"], "slow")),
+        ("init_state", (["e1"], "slow")),
         ("SSR_state", (["e1"], "slow")),
         ("last_pulse", (["x", "-x"], "slow")),
         ("sequence", ([sequence], "slow")),
-        ("total_free_evolution_ns", (total_free_evolution_ns_array, "slow")),
         ("num_pulses", (num_pulses_array, "slow")),
+        ("tau_ns", (tau_ns_array if scan_mode == "tau" else [16], "slow")),
+        ("total_free_evolution_ns", (total_free_evolution_ns_array if scan_mode == "total_time" else [0], "slow")),
         ("cooldown_time", [500]),
     ))
+    add_evolution_times_to_iterator(nuclear, scan_mode)
     nuclear.number_of_simultaneous_measurements = 1
     nuclear.queue.gated_counter.set_n_values(
         mcas=None, sm=1,

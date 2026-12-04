@@ -1,0 +1,14 @@
+{
+  "data_dir": "F:\\Data\\NuclearOps\\Qinu\\SSR_calibration_2\\20261118-h12m42s22_SSR_calibration_2",
+  "thresholds": {
+    "e1": 0,
+    "e2": 0
+  },
+  "selection": {},
+  "sweep_range": null,
+  "drop_sweeps": [],
+  "apply_init": true,
+  "apply_csr": true,
+  "initial_max_override": null,
+  "final_min_override": null
+}

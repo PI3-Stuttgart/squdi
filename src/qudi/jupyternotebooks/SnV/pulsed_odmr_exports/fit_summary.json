@@ -1,0 +1,29 @@
+{
+  "data_directory": "F:\\Data\\NuclearOps\\Qinu\\ODMR_Pulsed_SnV\\20261002-h18m11s11_ODMR_Pulsed_SnV",
+  "model": "square_pulse",
+  "selection": {
+    "MW_pulse_len": 112,
+    "MW_amp": 100,
+    "Init_state": "e1",
+    "do_mw": true
+  },
+  "frequency_axis": "SMIQ LO + OPX IF (MHz)",
+  "local_oscillator_mhz": [
+    4099.999999999999
+  ],
+  "fit_range_mhz": null,
+  "r_squared": 0.9853541606725221,
+  "rmse": 0.013511244844940838,
+  "parameters": {
+    "baseline": 0.0009012772051168246,
+    "amplitude": 0.7203890031752346,
+    "center": 4286.7165492101785,
+    "rabi_frequency": 5.779355654204555
+  },
+  "standard_errors": {
+    "baseline": 0.0010383423400068957,
+    "amplitude": 0.010068283379011096,
+    "center": 0.025210058133089998,
+    "rabi_frequency": 0.03133559350131985
+  }
+}

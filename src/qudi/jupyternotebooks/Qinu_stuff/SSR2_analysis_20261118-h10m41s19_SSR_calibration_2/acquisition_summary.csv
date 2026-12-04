@@ -1,0 +1,9 @@
+trace,sweep,SSR_state,SSR_state_2,total_shots,accepted_shots
+traces/0dcf2fe1e2b74d58a3434f96442f3a7f.npy,0,e1,e1,5000,4267
+traces/075561c65dd74f60b48733aa2c6802bc.npy,0,e1,e2,5000,3966
+traces/f09932408e5645b685694b011f7a5039.npy,0,e2,e1,5000,4233
+traces/adc602f6c295455daa8eb5a5615cd6eb.npy,0,e2,e2,5000,3861
+traces/9e2c6d6b26cd43b6b15923244d3ae072.npy,1,e1,e1,5000,4194
+traces/11946bbef30748d0b3dc9a01f8da6c34.npy,1,e1,e2,5000,3958
+traces/f0457996cfd845fdaf516c0d7beb4a81.npy,1,e2,e1,5000,4237
+traces/188b040fc6ca41278e4c484059d773a0.npy,1,e2,e2,5000,4053

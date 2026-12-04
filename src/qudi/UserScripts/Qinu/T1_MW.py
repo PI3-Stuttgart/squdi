@@ -102,18 +102,6 @@ def settings(pdc={}):
     )
 
     nuclear.x_axis_title = "Freq [MHz]"
-    # nuclear.analyze_type = 'consecutive'
-    nuclear.analyze_type = "average"  # experimental feature for the fast
-    nuclear.save_smartly = False  ## Doesnt save 0 in the trace only.
-    nuclear.no_trace = False  ##Doesnt save the trace
-
-    # PLE refocus
-    nuclear.do_ple_refocus_A1 = True
-    nuclear.lock_laser_to_wavemeter = True
-    nuclear.ple_refocus_interval = 30
-
-    nuclear.queue.gated_counter.trace.consecutive_valid_result_numbers = [0]
-    nuclear.queue.gated_counter.trace.average_results = False
 
     nr_repeating_intergration: int = 500
 
@@ -126,8 +114,8 @@ def settings(pdc={}):
             ("click_channel", [2]),  # nW
             ("init_state", ["e1"]),
             ("MW_f", [nuclear.setup_parameters.electron.IQ_freq]),
-            ("MW_amp", [nuclear.setup_parameters.electron.electron_rabi_opx_amp / 100]),
-            ("MW_pi_len", [nuclear.setup_parameters.electron.electron_rabi_period // 2]),
+            ("MW_amp", [nuclear.setup_parameters.electron.electron_pi_opx_amp / 100]),
+            ("MW_pi_len", [nuclear.setup_parameters.electron.electron_pi_duration]),
             ("pi_bool", ["mw_pi", "no_mw_pi"]),
         )
     )

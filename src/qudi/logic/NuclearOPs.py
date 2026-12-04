@@ -26,13 +26,12 @@ from qm import SimulationConfig
 
 simulation_config = SimulationConfig(duration=1_000)  # In clock cycles = 4ns
 
-from numbers import Number
-
 # TODO replace import with a connector to that
 import base64
 import hashlib
 from collections import OrderedDict
 from collections.abc import Sequence
+from numbers import Number
 from typing import Any
 
 from qudi.logic import efficient_trace_store
@@ -62,6 +61,8 @@ class NuclearOPs(DataGeneration):
     'B_theta': magnetic field polar angle in degree
     'B_phi': magnetic field azimuthal angle in degree
     'smiq_freq': SMIQ CW microwave frequency in Hz
+    'laser_frequency_offset_hz': slow laser-frequency offset from the PLE resonance;
+        positive values increase optical frequency. Requires PLE refocus and wavemeter lock.
 
     """
 
@@ -121,6 +122,7 @@ class NuclearOPs(DataGeneration):
             "B_phi",
             "smiq_freq",
             "smiq_power_dbm",
+            "laser_frequency_offset_hz",
         ]
         self.slow_changing_parameters = list(self.default_slow_changing_parameters)
         self.fast_changing_parameters = []
@@ -134,7 +136,7 @@ class NuclearOPs(DataGeneration):
         self.hashed = False
         self._rf_sequence_names_this_run: set[str] = set()
         self.start_pause_time = 1.75
-        self.end_pause_time = 6.25
+        self.end_pause_time = 6.50
 
         # FIXME: Go through all that and set it correctly from QUDI
         self.A1LaserPower = 1  # nW
@@ -155,6 +157,20 @@ class NuclearOPs(DataGeneration):
         self.save_smartly = False
         # Opt in before run(): raw traces go to disk; live results stay in RAM.
         self.save_trace_efficient = False
+        self.use_hist = False
+        # Only the chosen histogram detector is recorded, plus shot markers.
+        self.save_hist_timetags = True
+        # Finalize raw blocks here; validate/compress on demand in analysis.
+        self.defer_histogram_conversion = True
+        self._histogram_logic = None
+        self._histogram_owner_token = None
+        self._histogram_snapshot = None
+        self.histogram_per_acquisition = False
+        self._ple_resonance_wavelength_nm = None
+        self._laser_offset_applied_hz = None
+        self._laser_offset_state = {}
+        self.laser_lock_tolerance_hz = 50e6
+        self.laser_lock_timeout_s = 30.0
         self.no_trace = False
         self.delay_ps_list = []
         self.window_ps_list = []
@@ -211,6 +227,8 @@ class NuclearOPs(DataGeneration):
                 return self._observation_names
             else:
                 zpl_counters = []
+                laser_observations = (["laser_resonance_hz", "laser_lock_target_hz", "laser_lock_measured_hz"]
+                                      if self.laser_frequency_offset_enabled else [])
 
                 for i, delay_ps in enumerate(self.delay_ps_list):
                     for j, window_ps in enumerate(self.window_ps_list):
@@ -224,6 +242,7 @@ class NuclearOPs(DataGeneration):
                     return (
                         [f"result_{i}" for i in range(self.number_of_results)]
                         + zpl_counters
+                        + laser_observations
                         + [
                             "trace",
                             "ple_A2",
@@ -245,7 +264,7 @@ class NuclearOPs(DataGeneration):
                     )
 
                 if self.raw_clicks_processing:
-                    return zpl_counters + [
+                    return zpl_counters + laser_observations + [
                         "average_counts",
                         "events",
                         "start_time",
@@ -264,6 +283,7 @@ class NuclearOPs(DataGeneration):
                     return (
                         [f"result_{i}" for i in range(self.number_of_results)]
                         + zpl_counters
+                        + laser_observations
                         + [
                             "trace",
                             "ple_A2",
@@ -361,7 +381,58 @@ class NuclearOPs(DataGeneration):
     def capture_setup_parameters(self):
         """Call before script settings so scan defaults and QUA use one snapshot."""
         self._setup_parameters = self.queue.transition_tracker.setup_parameters
+        self.capture_ssr_fidelity_calibration()
         return self._setup_parameters
+
+    def capture_ssr_fidelity_calibration(self):
+        """Freeze the latest available SSR calibration with this run's settings snapshot."""
+        from qudi.logic.ssr_fidelity_calibration import load_latest
+        folder=getattr(self.queue.transition_tracker,'log_folder',None)
+        self._ssr_calibration_at_start=None
+        self._ssr_calibration_load_error=None
+        if folder is not None:
+            try:
+                self._ssr_calibration_at_start=load_latest(folder)
+            except (OSError,ValueError,KeyError,TypeError) as exc:
+                self._ssr_calibration_load_error=str(exc)
+
+    def save_ssr_fidelity_calibration(self):
+        from qudi.logic.ssr_fidelity_calibration import run_record
+        if not hasattr(self,'_ssr_calibration_at_start'):
+            self.capture_ssr_fidelity_calibration()
+            captured_at='first save (script did not capture settings at startup)'
+        else:
+            captured_at='setup snapshot capture'
+        counter=getattr(self.queue,'gated_counter',None)
+        sequence=getattr(getattr(counter,'trace',None),'analyze_sequence',None)
+        record=run_record(self._ssr_calibration_at_start,self.setup_parameters,
+                          getattr(self,"parameters",{}),sequence)
+        record['captured_at']=captured_at
+        if self._ssr_calibration_load_error:
+            record.update(status='invalid_or_unreadable',load_error=self._ssr_calibration_load_error)
+        path=os.path.join(self.save_dir,'ssr_fidelity_calibration.json')
+        def encode(value):
+            if isinstance(value,np.ndarray):return value.tolist()
+            if isinstance(value,np.generic):return value.item()
+            return str(value)
+        with open(path+'.tmp','w',encoding='utf-8') as stream:
+            json.dump(record,stream,indent=2,default=encode,allow_nan=False)
+        os.replace(path+'.tmp',path)
+
+    def apply_measurement_settings(self) -> None:
+        """Use the run's tracker snapshot for analysis, saving and refocus."""
+        settings = self.setup_parameters
+        for name, value in vars(settings.measurement).items():
+            if name in ("consecutive_valid_result_numbers", "average_results"):
+                setattr(self.ana_trace, name, value)
+            else:
+                setattr(self, name, value)
+        for name in ("do_ple_refocus_A1", "lock_laser_to_wavemeter", "ple_refocus_interval"):
+            setattr(self, name, getattr(settings.ple_refocus, name))
+        for name, value in vars(settings.confocal_refocus).items():
+            setattr(self, name, value)
+        # Cached column types can depend on the previous run's saving mode.
+        self.__dict__.pop("_dtypes", None)
 
     def report_data_progress(self, phase, **values):
         signal = getattr(self.queue, "acquisition_progress", None)
@@ -370,11 +441,22 @@ class NuclearOPs(DataGeneration):
 
     def run(self, *args: Any, **kwargs: Any) -> None:
         """Start either the normal measurement thread or the debug sequence."""
+        self.apply_measurement_settings()
+        # Also cover scripts that rely on the run entry point rather than an explicit capture.
+        self.capture_ssr_fidelity_calibration()
+        if self.laser_frequency_offset_enabled:
+            if not (self.do_ple_refocus_A1 and self.lock_laser_to_wavemeter):
+                raise ValueError('laser_frequency_offset_hz requires PLE refocus and wavemeter locking')
+            self._ple_resonance_wavelength_nm = None
+            self._laser_offset_applied_hz = None
+            self._laser_offset_state = {}
+            self.last_ple_refocus = float('-inf')
         # Rebuild each parameter-specific program once per script start. Older
         # programs stay registered, but are not eligible for reuse in this run.
         self._rf_sequence_names_this_run = set()
         self.report_data_progress("preparing")
         self.queue.nuclear_ops_opx_utils.set_setup_parameters(self.setup_parameters)
+        self.queue.nuclear_ops_opx_utils.apply_digital_delays(self.queue.awg.qm)
         self._md = self.queue.awg.mcas_dict
         if getattr(self, "debug_mode", False):
             # self.run_debug_sequence(*args, **kwargs)
@@ -408,6 +490,9 @@ class NuclearOPs(DataGeneration):
             if not inside:
                 break
             if not waited:
+                prepare_pause=getattr(self,'prepare_scheduled_pause',None)
+                if prepare_pause is not None:
+                    prepare_pause()
                 resume = (datetime.datetime.combine(now.date(), datetime.time())
                           + datetime.timedelta(hours=end))
                 if resume <= now:
@@ -458,6 +543,7 @@ class NuclearOPs(DataGeneration):
 
         try:
             # Setup gated counter
+            self.start_histogram_recording()
             self.queue.gated_counter.set_counter()
 
             # Lock laser to wavemeter if specified and not continously updated by PLE refocus
@@ -514,6 +600,10 @@ class NuclearOPs(DataGeneration):
                     if self.do_confocal_refocus_red:
                         self.refocus_confocal_red(abort)
 
+                    if "laser_frequency_offset_hz" in self.current_iterator_df:
+                        if not self.apply_laser_frequency_offset(abort):
+                            break
+
                     if "pulse_shape_ppg" in self.current_iterator_df.keys():
                         self.update_waveform_ppg(abort)
 
@@ -565,6 +655,9 @@ class NuclearOPs(DataGeneration):
                         [OrderedDict(ple_A1=self.queue.transition_tracker.ple_A1)]
                         * self.number_of_simultaneous_measurements
                     )  # already inlcuded in raw_clicks_processing
+                    if "laser_frequency_offset_hz" in self.current_iterator_df:
+                        self.data.set_observations([OrderedDict(self._laser_offset_state)]
+                                                   * self.number_of_simultaneous_measurements)
                     self.data.set_observations(
                         pd.concat(
                             [self.df_refocus_pos.iloc[-1:, :]]
@@ -591,7 +684,7 @@ class NuclearOPs(DataGeneration):
                         * self.number_of_simultaneous_measurements
                     )
 
-                    if self.save_trace_efficient:
+                    if self.save_trace_efficient and not getattr(self,'omit_progress_trace',False):
                         # Publish a lightweight reference only after the full array
                         # and per-acquisition analysis settings were written.
                         reference = efficient_trace_store.write_trace(
@@ -651,6 +744,12 @@ class NuclearOPs(DataGeneration):
             self.update_current_str()
             raise
         finally:
+            # Stop even if acquisition, analysis, plotting, or saving failed.
+            # This precedes the remaining cleanup, which may itself fail.
+            try:
+                self.stop_histogram_recording()
+            except Exception:
+                self.queue.log.exception('Failed to finalize the NuclearOps histogram')
             self.state = "idle"
             self.mark_completed_rows_done()
             self.data._df = data_handling.df_take_duplicate_rows(
@@ -792,6 +891,20 @@ class NuclearOPs(DataGeneration):
             nuclear.scan_parameters((("Init_state", ["e1", "e2"], "slow"), ...))
         """
         parameters, loop_modes = self.parse_scan_parameters(val)
+        if 'Laser_620_pi_power' in parameters:
+            # Explicit waveform sweeps are allowed; ordinary optical scripts all
+            # load and record the run's shared PPG configuration before acquisition.
+            optical = self.setup_parameters.optical_pi_pulse
+            for key in ('pulse_shape_ppg', 'pulse_width_ppg', 'pulse_delay_ppg', 'pulse_spacing_ppg'):
+                if key not in parameters or len(parameters[key]) == 1:
+                    parameters[key] = [getattr(optical, key)]
+                    loop_modes[key] = 'slow'
+        if "laser_frequency_offset_hz" in parameters:
+            if loop_modes.get("laser_frequency_offset_hz") == "fast":
+                raise ValueError('laser_frequency_offset_hz is a slow hardware parameter')
+            offsets = np.asarray(parameters["laser_frequency_offset_hz"], dtype=float)
+            if offsets.ndim != 1 or not offsets.size or not np.isfinite(offsets).all():
+                raise ValueError('laser_frequency_offset_hz needs a nonempty list of finite frequencies in Hz')
         DataGeneration.parameters.fset(self, parameters)
         self.parameter_loop_modes = loop_modes
         self.apply_parameter_loop_modes(loop_modes)
@@ -929,6 +1042,8 @@ class NuclearOPs(DataGeneration):
             for parameter_name in self.default_slow_changing_parameters
             if parameter_name in self.slow_changing_parameters
             if parameter_name in current_iterator_df.columns
+            # Scripts may branch on resonance, e.g. CRC only at zero offset.
+            if parameter_name != "laser_frequency_offset_hz"
         ]
         if slow_parameters:
             current_iterator_df = current_iterator_df.drop(labels=slow_parameters, axis=1)
@@ -1385,7 +1500,17 @@ class NuclearOPs(DataGeneration):
         if not wait_or_abort(AFTER_OPTIMIZER_WAIT_S):
             return False
 
-        if self.lock_laser_to_wavemeter:
+        if self.laser_frequency_offset_enabled:
+            if not q.ple_optimize_logic.optimal_position:
+                raise RuntimeError('PLE optimization did not produce a valid fitted resonance')
+            resonance = float(q.wavemeter.get_current_wavelength(kind="nm"))
+            self.offset_wavelength_nm(resonance, 0.0)  # Validate before recording the reference.
+            self._ple_resonance_wavelength_nm = resonance
+            self._laser_offset_applied_hz = None
+            q.tt.update_ple(resonance)
+            if not self.apply_laser_frequency_offset(abort):
+                return False
+        elif self.lock_laser_to_wavemeter:
             self.start_laser_lock()
 
         if not wait_or_abort(LOCK_SETTLE_TIME_S):
@@ -1393,7 +1518,53 @@ class NuclearOPs(DataGeneration):
 
         return True
 
-    def start_laser_lock(self, wavelength_nm: float | None = None) -> None:
+    @property
+    def laser_frequency_offset_enabled(self) -> bool:
+        return "laser_frequency_offset_hz" in getattr(self, '_parameters', {})
+
+    @staticmethod
+    def offset_wavelength_nm(resonance_nm: float, offset_hz: float) -> float:
+        """Convert a frequency offset to wavelength without a linear approximation."""
+        if not np.isfinite([resonance_nm, offset_hz]).all() or resonance_nm <= 0:
+            raise ValueError('Need a finite positive resonance wavelength and a finite offset in Hz')
+        target_hz = 299_792_458e9 / resonance_nm + offset_hz
+        if target_hz <= 0:
+            raise ValueError('Laser offset gives a nonpositive optical frequency')
+        return 299_792_458e9 / target_hz
+
+    def apply_laser_frequency_offset(self, abort) -> bool:
+        """Lock relative to the last PLE reference; offsets never accumulate."""
+        if abort.is_set():
+            return False
+        offset = float(self.current_slow_parameter_value('laser_frequency_offset_hz'))
+        if self._ple_resonance_wavelength_nm is None:
+            raise RuntimeError('Find the PLE resonance before applying laser_frequency_offset_hz')
+        target_nm = self.offset_wavelength_nm(self._ple_resonance_wavelength_nm, offset)
+        target_hz = 299_792_458e9 / target_nm
+        tolerance, timeout = float(self.laser_lock_tolerance_hz), float(self.laser_lock_timeout_s)
+        if not np.isfinite([tolerance, timeout]).all() or tolerance <= 0 or timeout <= 0:
+            raise ValueError('Laser lock tolerance (Hz) and timeout (s) must be positive and finite')
+        if self._laser_offset_applied_hz != offset:
+            self.start_laser_lock(target_nm, update_tracker=False)
+        deadline, consecutive = time.monotonic() + timeout, 0
+        while not abort.is_set():
+            measured_nm = float(self.queue.wavemeter.get_current_wavelength(kind='nm'))
+            measured_hz = 299_792_458e9 / measured_nm if np.isfinite(measured_nm) and measured_nm > 0 else np.nan
+            consecutive = consecutive + 1 if abs(measured_hz - target_hz) <= tolerance else 0
+            if consecutive >= 3:
+                self._laser_offset_applied_hz = offset
+                self._laser_offset_state = dict(
+                    laser_resonance_hz=299_792_458e9 / self._ple_resonance_wavelength_nm,
+                    laser_lock_target_hz=target_hz, laser_lock_measured_hz=measured_hz)
+                self.queue.log.info(f'Laser offset {offset:+.9e} Hz; locked at {target_nm:.9f} nm')
+                return True
+            if time.monotonic() >= deadline:
+                raise TimeoutError(f'Laser did not settle within {tolerance:g} Hz of the requested '
+                                   f'{offset:+g} Hz PLE offset within {timeout:g} s')
+            abort.wait(0.1)
+        return False
+
+    def start_laser_lock(self, wavelength_nm: float | None = None, *, update_tracker=True) -> None:
         """Lock the laser to the wavemeter at the specified wavelength or current reading."""
         q = self.queue
 
@@ -1408,7 +1579,8 @@ class NuclearOPs(DataGeneration):
 
         time.sleep(1)
         q.wavemeter.start_lock(wavelength_nm)
-        q.tt.update_ple(wavelength_nm)
+        if update_tracker:
+            q.tt.update_ple(wavelength_nm)
         q.log.info(f"Laser locked to wavemeter at wavelength: {wavelength_nm:.5f} nm")
 
     def stop_laser_lock(self):
@@ -1443,6 +1615,9 @@ class NuclearOPs(DataGeneration):
 
         if "pulse_delay_ppg" in self.current_iterator_df.keys():
             kwargs["pulse_delay"] = self.current_iterator_df["pulse_delay_ppg"].unique()[0]
+        if kwargs.get('pulse_shape') == 'two_gaussians':
+            kwargs['pulse_spacing'] = (self.current_iterator_df['pulse_spacing_ppg'].unique()[0]
+                if 'pulse_spacing_ppg' in self.current_iterator_df else self.setup_parameters.optical_pi_pulse.pulse_spacing_ppg)
 
         if "pulse_amplitude_ppg" in self.current_iterator_df.keys():
             kwargs["pulse_amplitude"] = self.current_iterator_df["pulse_amplitude"].unique()[0]
@@ -1489,16 +1664,32 @@ class NuclearOPs(DataGeneration):
         self.queue.log.info("cun:get_trace:starting a longer trace")
 
         ## This is preparing a gated counter and running a sequence.
-        self.queue.gated_counter.count(
-            abort,
-            ch_dict=self.mcas.ch_dict,
-            mcas=self.mcas,
-            start_trigger_delay_ps_list=None,  # delay_ps_list,
-            window_ps_list=window_ps_list,
-            two_zpl_apd=self.two_zpl_apd,
-            raw_clicks_processing=self.raw_clicks_processing,
-            raw_clicks_processing_channels=self.raw_clicks_processing_channels,
-        )
+        if self.use_hist and self.histogram_per_acquisition:
+            # Existing session API resets the GUI histogram without changing its settings.
+            self._histogram_logic.histogram_session('start', self._histogram_owner_token)
+            self._histogram_acquisition_metadata = dict(
+                scope='incomplete acquisition; histogram reset after RF warmup',
+                scan_rows=self.current_iterator_df.to_dict(orient='records'),
+                **getattr(self, '_laser_offset_state', {}))
+        shot_recording = self.start_shot_histogram()
+        count_finished = False
+        try:
+            self.queue.gated_counter.count(
+                abort,
+                ch_dict=self.mcas.ch_dict,
+                mcas=self.mcas,
+                start_trigger_delay_ps_list=None,  # delay_ps_list,
+                window_ps_list=window_ps_list,
+                two_zpl_apd=self.two_zpl_apd,
+                raw_clicks_processing=self.raw_clicks_processing,
+                raw_clicks_processing_channels=self.raw_clicks_processing_channels,
+                progress_only=getattr(self,'progress_only_counter',False),
+            )
+            count_finished = True
+        finally:
+            self.finish_shot_histogram(shot_recording, complete=count_finished and not abort.is_set())
+        if self.use_hist and self.histogram_per_acquisition and not abort.is_set():
+            self.save_acquisition_histogram()
         self.queue.log.info("cun:get_trace:measurement finished")
 
     def setup_rf(self, current_iterator_df: pd.DataFrame, hashed: bool = False) -> None:
@@ -1664,6 +1855,163 @@ class NuclearOPs(DataGeneration):
             ana_trace.trace = _I_["trace"]
             self.analyze(ana_trace=ana_trace, start_idx=idx)
 
+    def start_shot_histogram(self):
+        """Start a minimal temporary stream after RF warmup, before counter acquisition."""
+        if not (self.use_hist and self.save_hist_timetags and getattr(self, 'do_save', True)):
+            return None
+        from pathlib import Path
+        from uuid import uuid4
+        trace = self.ana_trace
+        sequence = trace.analyze_sequence_with_apd_channels
+        if (self.number_of_simultaneous_measurements != 1
+                or any(step[3] != 1 or step[5] != 1 for step in sequence)):
+            raise ValueError('Compact shot histograms need sm=1 and one gate per step; '
+                             'set save_hist_timetags=False for the live histogram only')
+        settings = self._histogram_logic.histogram_session('snapshot', self._histogram_owner_token)['metadata']
+        gates = self.queue.fast_counter_device._count_between_markers
+        detector, reference = settings['Histogram Channel'], settings['Trigger Channel']
+        begin, end = gates['begin_channel'], gates.get('end_channel')
+        if end is None or len({detector, reference, begin, end}) != 4:
+            raise ValueError('Compact shot histograms require a dedicated histogram trigger '
+                             'and distinct detector/gate/stop channels')
+        directory = Path(self.save_dir) / 'histogram_shots'
+        directory.mkdir(parents=True, exist_ok=True)
+        filename = directory / (uuid4().hex + '.ttbin')
+        metadata = {
+            'status': 'recording', 'analyze_sequence': sequence,
+            'simultaneous_measurements': self.number_of_simultaneous_measurements,
+            'detector_channel': int(detector), 'histogram_trigger_channel': int(reference),
+            'gate_start_channel': int(begin), 'gate_stop_channel': int(end),
+            'step_click_channels': self.queue.gated_counter._analysis_click_channels(),
+            'bin_width_ps': int(round(settings['Bin Width'] * 1e12)),
+            'number_of_bins': settings['Number of Bins'],
+            'scan_rows': self.current_iterator_df.to_dict(orient='records'),
+        }
+        if getattr(self, '_laser_offset_state', None) and self.laser_frequency_offset_enabled:
+            metadata.update(self._laser_offset_state)
+        sidecar = filename.with_suffix('.json')
+        sidecar.write_text(json.dumps(metadata, default=efficient_trace_store._json_default, indent=2),
+                           encoding='utf-8')
+        # No extra SSR/CSR APD streams: those values are already gated counts.
+        self._histogram_logic.histogram_session('tags_start', self._histogram_owner_token,
+            filename=str(filename), channels=[int(detector), int(reference), int(begin), int(end)])
+        return filename, metadata
+
+    def finish_shot_histogram(self, recording, complete):
+        if recording is None:
+            return
+        from qudi.logic.deferred_recordings import atomic_json
+        from qudi.logic.shot_histogram import compact_recording
+        filename, metadata = recording
+        self._histogram_logic.histogram_session('tags_stop', self._histogram_owner_token)
+        # Preserve counts even if an interrupted or mismatched recording needs
+        # recovery. Do not silently associate photons with a different shot.
+        trace = np.asarray(self.ana_trace.trace)
+        counts_path=filename.with_suffix('.counts.npy')
+        temporary=counts_path.with_suffix('.npy.tmp')
+        with temporary.open('wb') as stream:
+            np.save(stream,trace,allow_pickle=False)
+        temporary.replace(counts_path)
+        metadata['status'] = 'complete' if complete else 'interrupted'
+        metadata['conversion_status']='pending' if complete else 'not_eligible'
+        metadata['expected_shots']=int(trace.size//len(metadata['analyze_sequence']))
+        atomic_json(filename.with_suffix('.json'),metadata)
+        if getattr(self,'defer_histogram_conversion',True):
+            return
+        if complete:
+            try:
+                compact_recording(filename, trace, metadata)
+            except Exception:
+                self.queue.log.exception('Compact histogram conversion failed; raw stream and counts retained')
+            else:
+                filename.with_suffix('.counts.npy').unlink()
+                filename.with_suffix('.json').unlink()
+
+    def start_histogram_recording(self) -> None:
+        """Start a fresh cumulative histogram using the TimeTagger GUI settings."""
+        if not self.use_hist:
+            return
+        self._histogram_snapshot = None
+        self._histogram_acquisition_metadata = {}
+        self._histogram_logic = self.queue._counter
+        self._histogram_owner_token = f'nuclearops-{id(self)}-{time.monotonic_ns()}'
+        try:
+            self._histogram_logic.histogram_session('start', self._histogram_owner_token)
+        except Exception:
+            self._histogram_logic = None
+            self._histogram_owner_token = None
+            raise
+
+    def stop_histogram_recording(self) -> None:
+        if self._histogram_logic is None:
+            return
+        try:
+            self._histogram_snapshot = self._histogram_logic.histogram_session(
+                'stop', self._histogram_owner_token)
+        finally:
+            self._histogram_logic = None
+            self._histogram_owner_token = None
+        self.save_histogram_data()
+
+    def save_acquisition_histogram(self) -> None:
+        """Save the separately reset GUI histogram with its scan and lock settings."""
+        if not getattr(self, 'do_save', True):
+            return
+        from uuid import uuid4
+        snapshot = self._histogram_logic.histogram_session('snapshot', self._histogram_owner_token)
+        metadata = {**snapshot['metadata'],
+                    'scope': 'one acquisition; histogram reset after RF warmup',
+                    'scan_rows': self.current_iterator_df.to_dict(orient='records'),
+                    'counted_shots': int(np.asarray(self.ana_trace.trace).size //
+                                         len(self.ana_trace.analyze_sequence)),
+                    **getattr(self, '_laser_offset_state', {})}
+        snapshot = {**snapshot, 'metadata': metadata}
+        self._histogram_acquisition_metadata = metadata
+        prefix = os.path.join(self.save_dir, 'histogram_acquisitions', uuid4().hex)
+        NuclearOPs._write_histogram_snapshot(snapshot, prefix)
+
+    def save_histogram_data(self) -> None:
+        """Save cumulative histogram data and its PNG beside the NuclearOps files."""
+        if not self.use_hist or not getattr(self, 'do_save', True):
+            return
+        if self._histogram_logic is not None:
+            self._histogram_snapshot = self._histogram_logic.histogram_session(
+                'snapshot', self._histogram_owner_token)
+        snapshot = self._histogram_snapshot
+        if snapshot is None:
+            return
+        if getattr(self, 'histogram_per_acquisition', False):
+            snapshot = {**snapshot, 'metadata': {**snapshot['metadata'],
+                        **getattr(self, '_histogram_acquisition_metadata', {})}}
+        NuclearOPs._write_histogram_snapshot(snapshot, os.path.join(self.save_dir, 'histogram'))
+
+    @staticmethod
+    def _write_histogram_snapshot(snapshot, prefix):
+        """Render/export offscreen without touching the TimeTagger or its GUI."""
+        from matplotlib.backends.backend_agg import FigureCanvasAgg
+        from matplotlib.figure import Figure
+
+        os.makedirs(os.path.dirname(prefix), exist_ok=True)
+        time_s, counts = snapshot['time_s'], snapshot['counts']
+        metadata = snapshot['metadata']
+        metadata_json = json.dumps(metadata, default=efficient_trace_store._json_default)
+        np.savez_compressed(prefix + '.npz', time_s=time_s, counts=counts, metadata_json=metadata_json)
+        np.savetxt(prefix + '.dat',
+                   np.column_stack((time_s, counts)), fmt=['%.12e', '%.0f'],
+                   header=metadata_json + '\nTime (s)\tCounts', delimiter='\t')
+        # Render offscreen: this method runs in the NuclearOps worker thread.
+        fig = Figure(figsize=(8, 5), tight_layout=True)
+        FigureCanvasAgg(fig)
+        ax = fig.subplots()
+        ax.step(time_s * 1e9, counts, where='mid')
+        ax.set(xlabel='Delay from histogram trigger (ns)', ylabel='Counts',
+               title=f"Histogram: {metadata['Trigger Name']} (TT ch {metadata['Trigger Channel']})")
+        if metadata.get('scan_rows') and 'laser_frequency_offset_hz' in metadata['scan_rows'][0]:
+            offset = metadata['scan_rows'][0]['laser_frequency_offset_hz']
+            ax.set_title(f'Optical pulse: PLE offset {offset/1e9:+g} GHz')
+        ax.grid(alpha=0.2)
+        fig.savefig(prefix + '.png', dpi=180)
+
     def save_measurement_data(self, notify: bool = False) -> None:
         if self.save_trace_efficient:
             if "trace" in self.data.df:
@@ -1698,6 +2046,8 @@ class NuclearOPs(DataGeneration):
                 Thread1.start()
                 Thread1.join()
             self.setup_parameters.save(os.path.join(self.save_dir, "setup_parameters.json"))
+            self.save_ssr_fidelity_calibration()
+            self.save_histogram_data()
             try:
                 self.save_sequence_file()
                 self.queue.save_pi3diamond(destination_dir=self.save_dir)
@@ -1747,6 +2097,7 @@ class NuclearOPs(DataGeneration):
 
     def reset_settings(self) -> None:
         """Reset run-specific settings and drop transient sequence references."""
+        self.apply_measurement_settings()
         self.additional_recalibration_interval = 0
         self.ret_mcas = None
         self.mcas = None

@@ -1,0 +1,3 @@
+condition,pulse_spacing_ns,shots,duration_s,inner_pairs,pairs_per_attempt,pair_rate_hz,outer_first,outer_second,normalized_pair_yield
+matched,56.0,10000,10.0,63,0.0063,6.3,1116,1098,0.5141312650567014
+reference,88.0,10000,10.0,64,0.0064,6.4,1094,1088,0.5376922249704269

@@ -198,12 +198,22 @@ class queue_gui(GuiBase):
             self._acquisition_progress.update_progress, QtCore.Qt.QueuedConnection)
         self._snv_docks = []
         if self._queue_logic.tt.electron_spin == 0.5:
-            from qudi.gui.queue.snv_calibration import SnVCalibrationDock
+            from qudi.gui.queue.snv_calibration import SnVCalibrationDock, OpticalPowerCalibrationDock, SSRFidelityCalibrationDock, MWGateTimingCalibrationDock
             for kind in ("odmr", "rabi"):
                 dock = SnVCalibrationDock(kind, self._queue_logic, self._mw)
                 self._mw.addDockWidget(QtCore.Qt.RightDockWidgetArea, dock)
                 self._snv_docks.append(dock)
-            self._mw.tabifyDockWidget(*self._snv_docks)
+            optical = OpticalPowerCalibrationDock(self._queue_logic, self._mw)
+            self._mw.addDockWidget(QtCore.Qt.RightDockWidgetArea, optical)
+            self._snv_docks.append(optical)
+            ssr=SSRFidelityCalibrationDock(self._queue_logic,self._mw)
+            self._mw.addDockWidget(QtCore.Qt.RightDockWidgetArea,ssr)
+            self._snv_docks.append(ssr)
+            gates=MWGateTimingCalibrationDock(self._queue_logic,self._mw)
+            self._mw.addDockWidget(QtCore.Qt.RightDockWidgetArea,gates)
+            self._snv_docks.append(gates)
+            for dock in self._snv_docks[1:]:
+                self._mw.tabifyDockWidget(self._snv_docks[0], dock)
             self._snv_docks[0].raise_()
 
     def show(self):
@@ -220,6 +230,8 @@ class queue_gui(GuiBase):
         self._deactivating = True
         self._queue_logic.acquisition_progress.disconnect(self._acquisition_progress.update_progress)
         for dock in getattr(self, "_snv_docks", []):
+            dock.run_progress.disconnect_queue()
+            if hasattr(dock,"disconnect_tracker"):dock.disconnect_tracker()
             try:
                 self._queue_logic.snv_calibration_updated.disconnect(dock.update_result)
             except (RuntimeError, TypeError):

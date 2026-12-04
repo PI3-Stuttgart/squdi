@@ -1,0 +1,4 @@
+window,channel_a,channel_b,a_per_attempt,b_per_attempt
+Early,5239,4779,0.00026195,0.00023895
+Middle,9046,6868,0.0004523,0.0003434
+Late,4238,2823,0.0002119,0.00014115

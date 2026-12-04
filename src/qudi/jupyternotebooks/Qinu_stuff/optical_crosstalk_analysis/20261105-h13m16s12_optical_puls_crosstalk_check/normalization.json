@@ -1,0 +1,33 @@
+{
+  "data_dir": "F:\\Data\\NuclearOps\\Qinu\\optical_puls_crosstalk_check\\20261105-h13m16s12_optical_puls_crosstalk_check",
+  "source": "raw",
+  "states": [
+    "e1",
+    "e2"
+  ],
+  "bright_state": "e1",
+  "selection": "all_checks",
+  "normalization_shots": 1,
+  "selected_shots": {
+    "e1": 548685,
+    "e2": 559096
+  },
+  "histogram_display": "shared maximum of exposure-normalized histograms = 1",
+  "histogram_shared_peak": 0.00015673838358985575,
+  "bar_units": "photons per selected shot",
+  "histogram_range_ns": [
+    0.0,
+    300.0
+  ],
+  "bin_width_ns": 0.25,
+  "signal_window_ns": [
+    200.0,
+    240.0
+  ],
+  "background_windows_ns": [
+    [
+      120.0,
+      180.0
+    ]
+  ]
+}

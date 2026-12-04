@@ -1,0 +1,2 @@
+gate,criterion,best_Rabi_period_ns,best_difference,best_difference_se,best_gate_duration_ns,overshoot_Rabi_period_ns,overshoot_difference
+pi/2,minimum difference,436,0.015684889137528246,0.00359220912791616,109.0,452,0.021752126955188855

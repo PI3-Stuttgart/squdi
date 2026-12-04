@@ -1,0 +1,7 @@
+sweep,init_state,file,trace,recorded_shots,timing_valid_shots,selected_shots,initial_ssr_pass,initial_ssr_and_csr_pass,all_checks_pass,gate_photons,gate_detection_shots,gate_start_ns,gate_stop_ns,published_events,published_result_0,published_average_counts
+0,e1,d02290f43b924273bda429928eb996d3.npz,traces/df4d06e5a0b94b1e93d49f59f2e383b2.npy,50000,50000,50000,45074,2291,1376,34,34,198.536,262.364,4,1.0,0.002842928216063
+0,e2,a872d71247b544fdb7ae77475ff8dfeb.npz,traces/3c41021e1c0e4533be2c87cf0a24b170.npy,50000,50000,50000,45384,1,0,20,20,198.531,262.359,0,0.0,0.0
+1,e1,cf16caee787143ecb1b2e36cc95cc852.npz,traces/58b68dc4b22344f5abb5aa4402b91384.npy,50000,50000,50000,46386,0,0,35,35,198.532,262.361,0,0.0,0.0
+1,e2,3f24e3ebf0e24aa9a9ed691af5f5f88a.npz,traces/717f3c74e1ca45bea7a06356c9b7ce4a.npy,50000,50000,50000,46628,0,0,19,19,198.532,262.362,0,0.0,0.0
+2,e1,d699331702934560a176b9cfcc06243c.npz,traces/e9aceaf24d45433ebf81606e00903189.npy,50000,50000,50000,49536,0,0,1,1,198.534,262.365,0,0.0,0.0
+2,e2,e45b8e6ad08646da856eb58e3edaa98b.npz,traces/a5dacadda8a746fc9bc2c2f638557ac8.npy,50000,50000,50000,48608,0,0,0,0,198.528,262.358,0,0.0,0.0

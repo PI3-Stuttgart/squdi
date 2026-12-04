@@ -45,7 +45,24 @@ def ret_ret_mcas(pdc):
         init_state = current_iterator_df["init_state"].unique()[0]
         SSR_state = current_iterator_df["SSR_state"].unique()[0]
 
+        # Fixed Python values, converted once to OPX clock cycles (4 ns).
+        aom_gate_duration = ou.duration_ns_to_qua(
+            ou.setup_parameters.optical_pi_pulse.pulse_duration)
+        trigger = ou.duration_ns_to_qua(ou.setup_parameters.general.tt_trigger_length)
+        gap = ou.duration_ns_to_qua(16)
+        collection_window = ou.duration_ns_to_qua(16)
+        decay_window = ou.duration_ns_to_qua(50)
+        # The stop marker follows the PPG trigger pulse + collection window.
+        collection_delay = max(aom_gate_duration + collection_window, trigger)
+        correlation_elements = ("MW", "Laser_620_pi", "Gate_Trigger", "Memory_Trigger",
+                                "TT_attodry_trigger")
+        if (min(ou.setup_parameters.electron.electron_pi_half_duration, ou.setup_parameters.electron.electron_pi_duration) <= 16
+                or min(aom_gate_duration, trigger) < 4):
+            raise ValueError("Correlation pulses must meet the OPX minimum duration; pi/2 must exceed 16 ns")
+
         with qua.program() as myprog:
+            i = qua.declare(int)
+            qua.assign(i, 50)
             ou.init_program()
             sna.setup_laser_powers(mcas)
             ou.set_laser_power("Laser_620_pi", "Laser_620_pi_power")
@@ -55,35 +72,52 @@ def ret_ret_mcas(pdc):
             with infinite_loop_(), for_each_(ou.i_1, qua_array_1):
                 with for_each_(ou.i_2, qua_array_2):
                     ### prepare qubit in charche state and e1 ###
-                    sna.crc(mcas, set_laser_power=False)
+                    with qua.if_(i >= 50):
+                        sna.crc(mcas, set_laser_power=False)
+                        qua.assign(i, 0)
+
                     sna.electron_init(mcas, init_state, set_laser_power=False)
                     sna.ssr(mcas, state="e2" if init_state == "e1" else "e1", set_laser_power=False)
-                    ou.pause(100)
+                    ou.pause(200)
                     #### Spin photon correlation ###
                     qua.align()
-                    sna.electron_gate(mcas, "pi/2")
-                    ou.pause(100, align_before=True)
-                    sna.optical_pi_pulse(
-                        mcas,
-                        couting_duration=20,
-                        set_laser_power=False,
-                    )
+                    # Only these elements participate in strict timing.
+                    # Fixed pulse lengths let the compiler resolve these aligns.
+                    with qua.strict_timing_():
+                        # Start the TimeTagger histogram before the MW pi/2 pulse.
+                        ou.hist_trigger()
+                        # MW pi/2, followed by a 100 ns gap.
+                        sna.electron_gate(mcas, "pi/2", align_elements=False)
+                        qua.align(*correlation_elements)
+                        qua.wait(gap, *correlation_elements)
+
+                        # Early photon: start counting and trigger the PPG together.
+                        ou.gate_trigger()
+                        ou.laser_pulse("Laser_620_pi", duration_ns=4 * aom_gate_duration)
+                        qua.wait(aom_gate_duration + collection_window, "Memory_Trigger")
+                        ou.memory_trigger()
+                        qua.align(*correlation_elements)
+                        qua.wait(gap + decay_window, *correlation_elements)
+
+                        # MW pi, followed by a 100 ns gap.
+                        sna.electron_gate(mcas, "pi", axis= "y", align_elements=False)
+                        qua.align(*correlation_elements)
+                        qua.wait(gap, *correlation_elements)
+
+                        # Late photon: the same counting window as for early.
+                        ou.gate_trigger()
+                        ou.laser_pulse("Laser_620_pi", duration_ns=4 * aom_gate_duration)
+                        qua.wait(collection_delay, "Memory_Trigger")
+                        ou.memory_trigger()
+                        qua.align(*correlation_elements)
+                        qua.wait(gap + decay_window, *correlation_elements)
                     qua.align()
-                    ou.pause(100)
-                    sna.electron_gate(mcas, "pi")
-                    ou.pause(100, align_before=True)
-                    sna.optical_pi_pulse(
-                        mcas,
-                        couting_duration=20,
-                        set_laser_power=False,
-                    )
-                    qua.align()
-                    ou.pause(100)
                     ###
                     sna.ssr(mcas, state=SSR_state, set_laser_power=False)
                     sna.csr(mcas, set_laser_power=False)
                     ou.pause("cooldown_time")
                     qua.align()
+                    qua.assign(i, i + 1)
 
         mcas.program = myprog
         return mcas
@@ -110,14 +144,6 @@ def settings(pdc={}):
     # ana_seq[3]: "nlp_per_point", number of laser pulses per point. N of repetitions.
     # ana_seq[4]: set to 100 --> no counts measured; set to 7 --> counts can be measured; --> delta - exclusion zone. n > threshold +delta, or n< threhold - delta.
     # ana_seq[5]: "number of results" --> ssr = cnot1 + laser1 + cnot2 + laser2, -> n=2, etc.. laser2-laser1,  histograms are centered around 0,
-    nuclear.queue.awg._qm.set_digital_delay("Gate_Trigger", "trigger", 826 * u.ns)  # 805 # 823 for PSB
-    nuclear.queue.awg._qm.set_digital_delay("Memory_Trigger", "trigger", 826 * u.ns)  # 805  # 823 for PSB
-    nuclear.queue.awg._qm.set_digital_delay("Laser_620_det", "marker", (248 + 100) * u.ns)
-    nuclear.queue.awg._qm.set_digital_delay("Laser_620", "marker", (150 + 100) * u.ns)
-    nuclear.queue.awg._qm.set_digital_delay("Laser_520", "AOM", (235 + 100) * u.ns)
-    nuclear.queue.awg._qm.set_digital_delay("Laser_520", "Laser", (235 + 100) * u.ns)
-    nuclear.queue.awg._qm.set_digital_delay("Laser_450", "Laser", (580 + 100) * u.ns)
-    nuclear.queue.awg._qm.set_digital_delay("Laser_620_pi", "ppg", 570 * u.ns)
     sch.settings(
         nuclear=nuclear,
         ret_mcas=ret_ret_mcas(pdc),
@@ -127,45 +153,30 @@ def settings(pdc={}):
     )
 
     # nuclear.x_axis_title = "Freq [MHz]"
-    # nuclear.analyze_type = 'consecutive'
-    nuclear.analyze_type = "average"  # experimental feature for the fast
-    nuclear.save_smartly = False  ## Doesnt save 0 in the trace only.
-    nuclear.no_trace = False  ##Doesnt save the trace
-    nuclear.save_trace_efficient = True
-    # PLE refocus
-    nuclear.do_ple_refocus_A1 = False
-    nuclear.lock_laser_to_wavemeter = True
-    nuclear.ple_refocus_interval = 2 * 60
-
-    # Confocal refocus
-    nuclear.do_confocal_refocus_red = False
-    nuclear.do_confocal_refocus_green = False
-    nuclear.confocal_refocus_interval = 10 * 60
-
-    nuclear.queue.gated_counter.trace.consecutive_valid_result_numbers = [0]
-    nuclear.queue.gated_counter.trace.average_results = False
 
     # MW_pulse_duration_array = np.arange(start=16, stop=20_200, step=200)
-    tau_array = np.unique(np.rint(np.logspace(2, 6, num=15)).astype(int))
-    nr_repeating_intergration: int = 100_000
+    # tau_array = np.unique(np.rint(np.logspace(2, 6, num=15)).astype(int))
+    nr_repeating_intergration: int = 500_000
     # pi_pulse_laser_power = np.linspace(27, 400, 40) ** 2  # nW
     nuclear.parameters = OrderedDict(
         (
             # ("B_phi", [100]),
             # ("B_theta", [50]),
             # ("B_amp", [140]),
-            ("sweeps", range(50)),
+            ("sweeps", range(200)),
             ("click_channel", [2]),
-            ("init_state", ["e1"]),
-            ("SSR_state", ["e1", "e2"]),
-            ("Laser_620_pi_power", ([4_000], "slow")),
+            # States select Python-built pulse sequences, rather than numeric QUA sweeps.
+            ("init_state", (["e2"], "slow")),
+            ("SSR_state", (["e2"], "slow")),
+            # Freeze the tracker's calibrated optical power for this run and save it with each scan row.
+            ("Laser_620_pi_power", ([nuclear.setup_parameters.optical_pi_pulse.laser_power], "slow")),
             # ("last_pulse", ["x", "-x"]),
             # ("do_pi_half", [False, True]),
             # ("tau", tau_array),
             # ("last_phase", [-0.25, 0.25]),
             # ("MW_pulse_len", MW_pulse_duration_array),
             # ("MW_f", [202 * u.MHz]),
-            ("cooldown_time", [500]),
+            ("cooldown_time", [50_000]),
         )
     )
     nuclear.number_of_simultaneous_measurements = 1# len(tau_array)
@@ -178,6 +189,8 @@ def settings(pdc={}):
             # * nr_repeating_intergration
         ),
     )
+    nuclear.use_hist = True
+    nuclear.save_hist_timetags = True  # All histogram-channel timestamps + shot counts; apply SSR/CSR/time cuts offline.
 
 
 def run_fun(abort, **kwargs):

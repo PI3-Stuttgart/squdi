@@ -125,23 +125,6 @@ def settings(pdc={}):
     )
 
     nuclear.x_axis_title = "Freq [MHz]"
-    # nuclear.analyze_type = 'consecutive'
-    nuclear.analyze_type = "average"  # experimental feature for the fast
-    nuclear.save_smartly = False  # Doesnt save 0 in the trace only.
-    nuclear.no_trace = True  # Doesnt save the trace
-
-    # PLE refocus
-    nuclear.do_ple_refocus_A1 = False
-    nuclear.lock_laser_to_wavemeter = False
-    nuclear.ple_refocus_interval = 1 * 60
-
-    # Confocal refocus
-    nuclear.do_confocal_refocus_red = False
-    nuclear.do_confocal_refocus_green = True
-    nuclear.confocal_refocus_interval = 1 * 60
-
-    nuclear.queue.gated_counter.trace.consecutive_valid_result_numbers = [0]
-    nuclear.queue.gated_counter.trace.average_results = False
 
     nr_repeating_intergration: int = 1
 

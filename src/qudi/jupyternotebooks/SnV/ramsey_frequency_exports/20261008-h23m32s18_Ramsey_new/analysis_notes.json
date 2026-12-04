@@ -1,0 +1,11 @@
+{
+  "source": "F:\\Data\\NuclearOps\\Qinu\\Ramsey_new\\20261008-h23m32s18_Ramsey_new",
+  "minimum_accepted_events": 20,
+  "input_rows": 4900,
+  "retained_rows": 4500,
+  "manual_exclusions": [],
+  "aggregation": "equal-weight mean; SEM across retained sweeps",
+  "frequency_axis": "MW frequency = LO (MHz) + IQ (Hz) / 1e6",
+  "fitting": false,
+  "phase_cycling": false
+}

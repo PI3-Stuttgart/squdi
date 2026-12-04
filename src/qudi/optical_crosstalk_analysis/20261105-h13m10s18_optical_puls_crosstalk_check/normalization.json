@@ -1,0 +1,30 @@
+{
+  "data_dir": "F:\\Data\\NuclearOps\\Qinu\\optical_puls_crosstalk_check\\20261105-h13m10s18_optical_puls_crosstalk_check",
+  "source": "raw",
+  "states": [
+    "e1",
+    "e2"
+  ],
+  "bright_state": "e1",
+  "selection": "all",
+  "normalization_shots": 1000000,
+  "selected_shots": {
+    "e1": 150000,
+    "e2": 150000
+  },
+  "histogram_range_ns": [
+    0.0,
+    300.0
+  ],
+  "bin_width_ns": 1.0,
+  "signal_window_ns": [
+    200.0,
+    240.0
+  ],
+  "background_windows_ns": [
+    [
+      120.0,
+      180.0
+    ]
+  ]
+}

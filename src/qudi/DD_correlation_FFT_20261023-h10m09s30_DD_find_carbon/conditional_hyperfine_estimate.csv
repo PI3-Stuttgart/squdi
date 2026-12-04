@@ -1,0 +1,2 @@
+f_low_MHz,f_high_MHz,f_L_MHz,abs_Azz_over_2pi_kHz,abs_Azx_over_2pi_kHz,assumption
+1.3820365273955464,1.4070552914686012,1.3934486475891807,25.03846493194274,110.61489055297741,same nucleus; electron m_s=+/-1/2; unaliased peaks; dip-derived f_L

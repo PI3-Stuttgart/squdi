@@ -1,6 +1,7 @@
 """Offscreen GUI, tracker and QUA construction tests; never connects hardware."""
 import os
 import builtins
+import json
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
 if os.path.isdir("C:/Windows/Fonts"):
     os.environ.setdefault("QT_QPA_FONTDIR", "C:/Windows/Fonts")
@@ -123,7 +124,7 @@ class IntegrationTests(unittest.TestCase):
 
     def test_panels_can_plot_and_remain_alive(self):
         queue = Signals()
-        queue.tt = SimpleNamespace(snv_frequency_mhz=221.1)
+        queue.tt = SimpleNamespace(snv_frequency_mhz=221.1, setup_parameters=self.settings)
         queue.set_stop_request = lambda: None
         window = QtWidgets.QMainWindow()
         for kind in ("odmr", "rabi"):
@@ -138,7 +139,7 @@ class IntegrationTests(unittest.TestCase):
 
     def test_queue_gui_activation_creates_calibration_docks(self):
         queue = Signals()
-        queue.tt = SimpleNamespace(electron_spin=0.5, snv_frequency_mhz=221.1)
+        queue.tt = SimpleNamespace(electron_spin=0.5, snv_frequency_mhz=221.1, setup_parameters=self.settings)
         for method in ("remove_last_script", "set_stop_request", "add_rco", "evaluate",
                        "write_standard_awg_sequences"):
             setattr(queue, method, lambda: None)
@@ -147,7 +148,7 @@ class IntegrationTests(unittest.TestCase):
             try:
                 gui.on_activate()
                 self.app.processEvents()
-                self.assertEqual([dock.kind for dock in gui._snv_docks], ["odmr", "rabi"])
+                self.assertEqual([dock.kind for dock in gui._snv_docks], ["odmr", "rabi", "optical_power", "ssr", "mw_gate"])
                 self.assertEqual(gui._mw.dockWidgetArea(gui._snv_docks[0]), QtCore.Qt.RightDockWidgetArea)
                 queue.acquisition_progress.emit(dict(phase="acquiring", completed=25, total=100, estimated=True))
                 self.app.processEvents()
@@ -158,7 +159,7 @@ class IntegrationTests(unittest.TestCase):
 
     def test_rabi_panel_queues_time_grid_at_fixed_amplitudes(self):
         queue = Signals()
-        queue.tt = SimpleNamespace(snv_frequency_mhz=221.1)
+        queue.tt = SimpleNamespace(snv_frequency_mhz=221.1, setup_parameters=self.settings)
         queue.set_stop_request = lambda: None
         window = QtWidgets.QMainWindow()
         dock = SnVCalibrationDock("rabi", queue, window)
@@ -180,12 +181,60 @@ class IntegrationTests(unittest.TestCase):
         self.assertIn("multiples of 4", dock.status.text())
         window.close()
 
+    def test_calibration_panels_queue_independent_ple_selections(self):
+        queue = Signals()
+        queue.tt = SimpleNamespace(snv_frequency_mhz=221.1, setup_parameters=self.settings)
+        queue.set_stop_request = lambda: None
+        submitted = []
+        queue.add_snv_calibration = lambda kind, options: submitted.append((kind, options))
+        window = QtWidgets.QMainWindow()
+        self.addCleanup(window.close)
+        odmr = SnVCalibrationDock("odmr", queue, window)
+        rabi = SnVCalibrationDock("rabi", queue, window)
+        self.assertTrue(odmr.ple_refocus.isChecked())
+        self.assertTrue(rabi.ple_refocus.isChecked())
+        odmr.ple_refocus.setChecked(False)
+        odmr.start.click()
+        rabi.start.click()
+        self.assertFalse(submitted[0][1]["do_ple_refocus_A1"])
+        self.assertTrue(submitted[1][1]["do_ple_refocus_A1"])
+        odmr.ple_refocus.setChecked(True)
+        rabi.ple_refocus.setChecked(False)
+        self.assertFalse(submitted[0][1]["do_ple_refocus_A1"])
+        self.assertTrue(submitted[1][1]["do_ple_refocus_A1"])
+        queue.tt.setup_parameters = self.store.update({"ple_refocus": {"do_ple_refocus_A1": False}})
+        for kind in ("odmr", "rabi"):
+            dock = SnVCalibrationDock(kind, queue, window)
+            self.assertFalse(dock.ple_refocus.isChecked())
+
+    def test_calibration_ple_override_survives_startup_without_changing_tracker(self):
+        tracker = self.make_settings_tracker()
+        queue = SimpleNamespace(transition_tracker=tracker, tt=tracker,
+            nuclear_ops_opx_utils=Mock(), awg=SimpleNamespace(mcas_dict={}, qm=Mock()),
+            gated_counter=SimpleNamespace(trace=SimpleNamespace(), set_n_values=Mock()))
+        for kind in ("odmr", "rabi"):
+            nuclear = SnVCalibration(kind, str(ROOT / "UserScripts/Qinu/SnV_Rabi_calibration.py"))
+            for enabled in (False, True):
+                with self.subTest(kind=kind, enabled=enabled):
+                    tracker.update_setup_parameters({"ple_refocus": {"do_ple_refocus_A1": not enabled}})
+                    nuclear.configure(queue, do_ple_refocus_A1=enabled)
+                    with patch("qudi.logic.NuclearOPs.threading.Thread") as thread:
+                        nuclear.run(threading.Event())
+                        thread.return_value.start.assert_called_once()
+                    self.assertEqual(nuclear.do_ple_refocus_A1, enabled)
+                    self.assertEqual(nuclear.setup_parameters.ple_refocus.do_ple_refocus_A1, enabled)
+                    self.assertEqual(json.loads(nuclear.file_notes)["do_ple_refocus_A1"], enabled)
+                    self.assertEqual(tracker.setup_parameters.ple_refocus.do_ple_refocus_A1, not enabled)
+                    self.assertTrue(nuclear.lock_laser_to_wavemeter)
+                    nuclear.configure(queue)
+                    self.assertEqual(nuclear.do_ple_refocus_A1, not enabled)
+
     def make_test_queue(self):
         queue = queue_logic(config={}, name="test_calibration_queue", qudi_main_weakref=lambda: None)
         queue.q = Queue()
         queue._script_queue = ScriptQueueList(ScriptQueueStep, queue)
         queue.thread = SimpleNamespace(stop_request=threading.Event())
-        queue.tt = SimpleNamespace(snv_frequency_mhz=221.1)
+        queue.tt = SimpleNamespace(snv_frequency_mhz=221.1, setup_parameters=self.settings)
         self.addCleanup(queue.timer.stop)
         self.addCleanup(queue._clear_pending_queue)
         return queue
@@ -297,7 +346,7 @@ class IntegrationTests(unittest.TestCase):
             nuclear.configure(queue)
             self.assertTrue(nuclear.do_ple_refocus_A1)
             self.assertTrue(nuclear.lock_laser_to_wavemeter)
-            self.assertEqual(nuclear.ple_refocus_interval, 60 if kind == "odmr" else 180)
+            self.assertEqual(nuclear.ple_refocus_interval, 120)
             # Reusing a queued calibration must not skip its initial refocus
             # just because the previous run refocused recently, then unlocked.
             queue.log = Mock()
@@ -326,6 +375,117 @@ class IntegrationTests(unittest.TestCase):
         tracker.rabi_parameters = {}
         return tracker
 
+    def test_tracker_run_defaults_and_delays_apply_before_thread_start(self):
+        from unittest.mock import call
+        tracker = self.make_settings_tracker()
+        tracker.update_setup_parameters({
+            "measurement": {"analyze_type": "consecutive", "average_results": True,
+                            "consecutive_valid_result_numbers": [0, 1],
+                            "save_smartly": True, "save_trace_efficient": False, "no_trace": True},
+            "ple_refocus": {"do_ple_refocus_A1": False, "lock_laser_to_wavemeter": False,
+                            "ple_refocus_interval": 180},
+            "confocal_refocus": {"do_confocal_refocus_red": True, "do_confocal_refocus_green": True,
+                                 "confocal_refocus_interval": 240},
+            "digital_delays": {"gate_trigger": 823, "memory_trigger": 815},
+        })
+        ou = NuclearOpsOPXUtils(name="startup_opx", config={}, qudi_main_weakref=lambda: None)
+        qm = Mock()
+        nuclear = NuclearOPs()
+        nuclear.queue = SimpleNamespace(transition_tracker=tracker, nuclear_ops_opx_utils=ou,
+            awg=SimpleNamespace(mcas_dict={}, qm=qm),
+            gated_counter=SimpleNamespace(trace=SimpleNamespace()))
+        nuclear.capture_setup_parameters()
+        nuclear.reset_settings()
+        self.assertEqual(nuclear.analyze_type, "consecutive")
+        self.assertTrue(nuclear.save_smartly)
+        self.assertTrue(nuclear.no_trace)
+        self.assertFalse(nuclear.save_trace_efficient)
+        self.assertTrue(nuclear.ana_trace.average_results)
+        self.assertEqual(nuclear.ana_trace.consecutive_valid_result_numbers, [0, 1])
+        self.assertFalse(nuclear.do_ple_refocus_A1)
+        self.assertFalse(nuclear.lock_laser_to_wavemeter)
+        self.assertEqual(nuclear.ple_refocus_interval, 180)
+        self.assertTrue(nuclear.do_confocal_refocus_red)
+        self.assertTrue(nuclear.do_confocal_refocus_green)
+        self.assertEqual(nuclear.confocal_refocus_interval, 240)
+        self.assertEqual(qm.mock_calls, [])  # Resetting settings does not touch hardware.
+
+        # Later tracker edits apply only after the next run captures its snapshot.
+        tracker.update_setup_parameters({"measurement": {"analyze_type": "average"},
+                                         "digital_delays": {"gate_trigger": 830}})
+        expected = [call("Gate_Trigger", "trigger", 823), call("Memory_Trigger", "trigger", 815),
+                    call("Laser_620_det", "marker", 348), call("Laser_620", "marker", 250),
+                    call("Laser_520", "AOM", 335), call("Laser_520", "Laser", 335),
+                    call("Laser_450", "Laser", 680), call("Laser_620_pi", "ppg", 570),
+                    call("Laser_620_pi", "AOM_620_pi", 0),
+                    call("Laser_620_pi_PPG_trigger", "trigger", 570),
+                    call("Laser_620_pi_AOM_gate", "trigger", 0)]
+        for debug in (False, True):
+            nuclear.debug_mode = debug
+            nuclear.analyze_type = "standard"
+            nuclear._dtypes = {"stale": "object"}
+            qm.reset_mock()
+            with patch("qudi.logic.NuclearOPs.threading.Thread") as thread:
+                def check_before_start():
+                    self.assertEqual(qm.set_digital_delay.call_args_list, expected)
+                    self.assertEqual(nuclear.analyze_type, "consecutive")
+                    self.assertNotIn("_dtypes", nuclear.__dict__)
+                thread.return_value.start.side_effect = check_before_start
+                nuclear.run(threading.Event())
+                thread.return_value.start.assert_called_once()
+                target = nuclear.run_debug_sequence if debug else nuclear.run_measurement
+                self.assertEqual(thread.call_args.kwargs["target"], target)
+
+        nuclear.capture_setup_parameters()
+        qm.reset_mock()
+        with patch("qudi.logic.NuclearOPs.threading.Thread"):
+            nuclear.run(threading.Event())
+        self.assertEqual(nuclear.analyze_type, "average")
+        self.assertEqual(qm.set_digital_delay.call_args_list[0], call("Gate_Trigger", "trigger", 830))
+        qm.set_digital_delay.side_effect = RuntimeError("QM disconnected")
+        with patch("qudi.logic.NuclearOPs.threading.Thread") as thread:
+            with self.assertRaisesRegex(RuntimeError, "QM disconnected"):
+                nuclear.run(threading.Event())
+            thread.assert_not_called()
+
+    def test_measurement_delay_and_refocus_editors_persist(self):
+        tracker = self.make_settings_tracker()
+        dock = SetupParametersDock(tracker)
+        self.addCleanup(dock.disconnect_tracker)
+        self.addCleanup(dock.close)
+        tabs = [dock.tabs.tabText(index) for index in range(dock.tabs.count())]
+        for label in ("MEASUREMENT", "OPX DELAYS", "PLE REFOCUS", "CONFOCAL REFOCUS"):
+            self.assertIn(label, tabs)
+        dock.editors["measurement", "analyze_type"].setCurrentText("consecutive")
+        dock.editors["ple_refocus", "do_ple_refocus_A1"].setChecked(False)
+        dock.editors["confocal_refocus", "do_confocal_refocus_red"].setChecked(True)
+        for key, value in (
+            (("measurement", "consecutive_valid_result_numbers"), "[0, 1]"),
+            (("digital_delays", "gate_trigger"), "823"),
+            (("ple_refocus", "ple_refocus_interval"), "180"),
+            (("confocal_refocus", "confocal_refocus_interval"), "240"),
+        ):
+            dock.editors[key].setText(value)
+            dock.mark_dirty(key)
+        dock.apply()
+        saved = SetupParameterStore(self.store.path).snapshot()
+        self.assertEqual(saved.measurement.analyze_type, "consecutive")
+        self.assertEqual(saved.measurement.consecutive_valid_result_numbers, [0, 1])
+        self.assertEqual(saved.digital_delays.gate_trigger, 823)
+        self.assertFalse(saved.ple_refocus.do_ple_refocus_A1)
+        self.assertEqual(saved.ple_refocus.ple_refocus_interval, 180)
+        self.assertTrue(saved.confocal_refocus.do_confocal_refocus_red)
+        self.assertEqual(saved.confocal_refocus.confocal_refocus_interval, 240)
+        before = self.store.path.read_bytes()
+        key = ("measurement", "consecutive_valid_result_numbers")
+        dock.editors[key].setText("[0, invalid]")
+        dock.mark_dirty(key)
+        dock.apply()
+        self.assertIn("not saved", dock.status.text())
+        self.assertEqual(self.store.path.read_bytes(), before)
+        dock.discard()
+        self.assertEqual(dock.editors[key].text(), "[0, 1]")
+
     def test_calibration_start_binds_snapshot_through_real_connector(self):
         tracker = self.make_settings_tracker()
         ou = NuclearOpsOPXUtils(name="connector_opx", config={}, qudi_main_weakref=lambda: None)
@@ -339,7 +499,7 @@ class IntegrationTests(unittest.TestCase):
             ou.on_activate()
         proxy = connector()
         queue = SimpleNamespace(transition_tracker=tracker, tt=tracker,
-            nuclear_ops_opx_utils=proxy, awg=SimpleNamespace(mcas_dict={}),
+            nuclear_ops_opx_utils=proxy, awg=SimpleNamespace(mcas_dict={}, qm=Mock()),
             gated_counter=SimpleNamespace(trace=SimpleNamespace(), set_n_values=Mock()),
             snv_calibration_updated=Mock())
         for kind in ("odmr", "rabi"):
@@ -404,6 +564,48 @@ class IntegrationTests(unittest.TestCase):
             tracker.apply_rabi_period()
         self.assertEqual(tracker.setup_parameters.electron.electron_rabi_period, 400)
 
+    def test_rabi_rounds_period_and_inverts_nonlinear_curve_for_whole_percent_power(self):
+        tracker = self.make_settings_tracker()
+        tracker.update_setup_parameters({"electron": {"electron_rabi_opx_amp": 50}})
+        tracker.save_snv_rabi_calibration([0.2, 0.5, 0.8], [1., 4.1, 5.])
+        # 243.902 ns -> 240 ns; inverse curve gives 52.222% -> 52%.
+        electron = tracker.setup_parameters.electron
+        self.assertEqual(electron.electron_rabi_period, 240)
+        self.assertEqual(electron.electron_rabi_opx_amp, 52)
+        tracker.update_setup_parameters({"electron": {"electron_rabi_opx_amp": 65}})
+        # 219.780 ns -> 224 ns; inverse curve gives 62.143% -> 62%.
+        self.assertEqual(tracker.apply_rabi_period(), 224)
+        electron = tracker.setup_parameters.electron
+        self.assertEqual(electron.electron_rabi_opx_amp, 62)
+        reloaded = SetupParameterStore(Path(self.settings_folder.name, "setup.json")).snapshot()
+        self.assertEqual(reloaded.electron.electron_rabi_period, 224)
+        self.assertEqual(reloaded.electron.electron_rabi_opx_amp, 62)
+
+    def test_rabi_unreachable_rounded_period_leaves_both_settings_unchanged(self):
+        tracker = self.make_settings_tracker()
+        tracker.update_setup_parameters({"electron": {"electron_rabi_opx_amp": 80}})
+        before = tracker.setup_parameters.to_dict()
+        # At 80%, 200 ns rounds to 192 ns, requiring >5 MHz outside this curve.
+        tracker.save_snv_rabi_calibration([0.2, 0.5, 0.8], [1., 4.1, 5.])
+        self.assertEqual(tracker.setup_parameters.to_dict(), before)
+        with self.assertRaisesRegex(ValueError, "Rounded period.*outside"):
+            tracker.apply_rabi_period()
+        self.assertEqual(tracker.setup_parameters.to_dict(), before)
+
+    def test_setup_rabi_button_shows_adjusted_period_and_power(self):
+        tracker = self.make_settings_tracker()
+        tracker.update_setup_parameters({"electron": {"electron_rabi_opx_amp": 50}})
+        tracker.save_snv_rabi_calibration([0.2, 0.5, 0.8], [1., 4.1, 5.])
+        tracker.update_setup_parameters({"electron": {"electron_rabi_opx_amp": 65}})
+        dock = SetupParametersDock(tracker)
+        self.addCleanup(dock.disconnect_tracker)
+        self.addCleanup(dock.close)
+        dock.rabi_button.click()
+        self.assertEqual(float(dock.editors["electron", "electron_rabi_opx_amp"].text()), 62)
+        self.assertEqual(dock.editors["electron", "electron_rabi_period"].text(), "224")
+        self.assertIn("224 ns", dock.status.text())
+        self.assertIn("62%", dock.status.text())
+
     def test_nuclearops_save_records_captured_settings(self):
         import json
         tracker = self.make_settings_tracker()
@@ -426,7 +628,7 @@ class IntegrationTests(unittest.TestCase):
         from qm import qua
         tracker = self.make_settings_tracker()
         tracker.update_setup_parameters({"general": {"override_operation_powers": False}, "electron": {"IQ_freq": 224000000,
-            "electron_rabi_period": 320, "electron_rabi_opx_amp": 60},
+            "electron_rabi_period": 320, "electron_rabi_opx_amp": 60, "electron_pi_duration":160,"electron_pi_half_duration":80,"electron_pi_opx_amp":60,"electron_pi_half_opx_amp":60},
             "crc": {"laser_power_A1": 31}, "ssr": {"laser_power_A1": 41},
             "optical_pi_pulse": {"laser_power": 55, "pulse_duration": 80}})
         nuclear = NuclearOPs()

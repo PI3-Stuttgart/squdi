@@ -1,0 +1,2 @@
+selection,first_state,second_state,fit_start_ns,fit_stop_ns,fit_bin_ns,amplitude,amplitude_se,lifetime_ns,lifetime_se_ns,offset,offset_se,chi2_reduced,reliable
+all_checks,e1,e2,203.0,260.0,1.0,0.1014932433876859,0.01960814357268071,5.618281370954112,1.1731473989438403,0.00029360276584183354,0.0017164938377128164,0.353101076936803,True

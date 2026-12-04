@@ -1,0 +1,33 @@
+{
+  "settings": {
+    "interferometer_delay_ns": 56.0,
+    "bin_width_ns": 1.0,
+    "phase_range_ns": [
+      0.0,
+      800.0
+    ],
+    "max_lag_ns": 220.0,
+    "photon_offsets_ns": [
+      1.5,
+      25.0
+    ],
+    "detector_offsets_ns": [
+      0.0,
+      0.0
+    ],
+    "first_short_peak_ns": null,
+    "reference_tolerance_ns": 0.5,
+    "optical_power_nw": null,
+    "fit_gaussian_centers": true,
+    "gaussian_fit_halfwidth_ns": 3.0,
+    "gaussian_fit_bin_ns": 0.2
+  },
+  "visibility": {
+    "value": 0.7087887749053237,
+    "ci95_low": 0.46994912620885143,
+    "ci95_high": 0.8487558641859493,
+    "status": "unvalidated_two_spacing_diagnostic",
+    "definition": "1 - (C_matched/E_matched)/(C_reference/E_reference); E=sum_blocks(S_1short*S_2long/N)",
+    "note": "LEGACY two-spacing suppression diagnostic, NOT a validated HOM visibility; assumes comparable two-photon production and gated noise. 95% interval treats singles-derived exposures as fixed; excludes their uncertainty and systematics."
+  }
+}

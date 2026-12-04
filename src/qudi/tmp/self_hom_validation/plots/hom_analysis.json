@@ -1,0 +1,27 @@
+{
+  "settings": {
+    "interferometer_delay_ns": 56.0,
+    "bin_width_ns": 2,
+    "phase_range_ns": [
+      0.0,
+      800.0
+    ],
+    "max_lag_ns": 220.0,
+    "photon_offsets_ns": [
+      1.5,
+      30.0
+    ],
+    "detector_offsets_ns": [
+      0.0,
+      0.0
+    ],
+    "first_short_peak_ns": 342
+  },
+  "visibility": {
+    "value": 0.043818673247546736,
+    "ci95_low": -0.3757024989207627,
+    "ci95_high": 0.3355914633244643,
+    "definition": "1 - (C_matched/E_matched)/(C_reference/E_reference); E=sum_blocks(S_1short*S_2long/N)",
+    "note": "Raw path-selected visibility; assumes stable interferometer, comparable photon properties and isolated path windows. 95% interval treats singles-derived exposures as fixed; excludes their uncertainty and systematics."
+  }
+}

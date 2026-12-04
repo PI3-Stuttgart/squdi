@@ -3,6 +3,7 @@ from __future__ import print_function, absolute_import, division
 
 __metaclass__ = type
 import warnings
+import json
 import datetime
 import time
 import shutil
@@ -1605,7 +1606,7 @@ class TransitionTracker(GenericLogic):
         return snapshot
 
     def apply_rabi_period(self):
-        """Use the measured interpolation at the selected gate amplitude."""
+        """Round the measured period to 16 ns and match its amplitude in 1% steps."""
         electron = self.setup_parameters.electron
         rp = self.rabi_parameters.get("snv_e1_e2")
         if rp is None:
@@ -1622,7 +1623,23 @@ class TransitionTracker(GenericLogic):
         period = int(round((1000 / frequency) / 16) * 16)
         if period < 80:
             raise ValueError("Fitted period would require a pi/2 pulse shorter than 20 ns.")
-        self.update_setup_parameters({"electron": {"electron_rabi_period": period}})
+        # Invert the measured curve at the rounded period (MHz = 1000 / ns).
+        # This also handles a nonlinear amplitude-to-Rabi-frequency calibration.
+        target_frequency = 1000 / period
+        if not data.omega.min() <= target_frequency <= data.omega.max():
+            raise ValueError("Rounded period requires a frequency outside the measured Rabi calibration range.")
+        adjusted_amplitude = float(np.asarray(rp.amplitude(omega=[target_frequency])).ravel()[0])
+        amplitude_percent = int(round(100 * adjusted_amplitude))
+        if amplitude_percent < 1 or not data.amp0.min() <= amplitude_percent / 100 <= data.amp0.max():
+            raise ValueError("Rounded amplitude is outside the measured Rabi calibration range.")
+        self.update_setup_parameters({"electron": {
+            "electron_rabi_period": period,
+            "electron_rabi_opx_amp": amplitude_percent,
+            "electron_pi_opx_amp": amplitude_percent,
+            "electron_pi_half_opx_amp": amplitude_percent,
+            "electron_pi_duration": period//2,
+            "electron_pi_half_duration": period//4,
+        }})
         return period
 
     @property
@@ -1661,5 +1678,95 @@ class TransitionTracker(GenericLogic):
         try:
             self.apply_rabi_period()
         except ValueError as exc:
-            self.log.warning("Rabi curve saved; gate period unchanged: %s", exc)
+            self.log.warning("Rabi curve saved; gate period and amplitude unchanged: %s", exc)
         return rp
+
+
+    def save_optical_rabi_calibration(self, fit, calibrated_limits_nw, **metadata):
+        """Persist an accepted optical fit, then update the saved pi laser power."""
+        from qudi.logic.snv_calibration import optical_pi_power
+        percent = self.setup_parameters.optical_pi_pulse.pi_power_percent
+        power = optical_pi_power(fit.frequency, percent)
+        lower = max(float(calibrated_limits_nw[0]), float(fit.x.min())**2)
+        upper = min(float(calibrated_limits_nw[1]), float(fit.x.max())**2)
+        if not np.isfinite([lower,upper]).all() or not lower <= power <= upper:
+            raise ValueError("Scaled optical pi power is outside the measured/calibrated range; tracker unchanged.")
+        payload = dict(metadata, frequency_per_sqrt_nw=fit.frequency,
+            error_per_sqrt_nw=fit.error, decay_per_sqrt_nw=fit.decay_per_sqrt_nw,
+            r_squared=fit.r_squared, calibrated_limits_nw=list(map(float,calibrated_limits_nw)),
+            measured_power_range_nw=[float(fit.x.min())**2,float(fit.x.max())**2],
+            date=datetime.datetime.now().isoformat())
+        path = os.path.join(self.log_folder,"snv_optical_power_rabi.json")
+        temporary = path+".tmp"
+        with open(temporary,"w",encoding="utf-8") as stream:
+            json.dump(payload,stream,indent=2)
+        os.replace(temporary,path)
+        self.update_setup_parameters({"optical_pi_pulse":{"laser_power":power}})
+        return power
+
+    def apply_optical_pi_power(self):
+        """Reapply the last accepted fit using the saved sqrt-power percentage."""
+        from qudi.logic.snv_calibration import optical_pi_power
+        path = os.path.join(self.log_folder,"snv_optical_power_rabi.json")
+        if not os.path.exists(path):
+            raise ValueError("No measured optical Rabi calibration is available.")
+        with open(path,encoding="utf-8") as stream:
+            fit = json.load(stream)
+        power = optical_pi_power(fit["frequency_per_sqrt_nw"],
+                                 self.setup_parameters.optical_pi_pulse.pi_power_percent)
+        lower = max(fit["calibrated_limits_nw"][0],fit["measured_power_range_nw"][0])
+        upper = min(fit["calibrated_limits_nw"][1],fit["measured_power_range_nw"][1])
+        if not lower <= power <= upper:
+            raise ValueError("Scaled optical pi power is outside the measured/calibrated range; tracker unchanged.")
+        self.update_setup_parameters({"optical_pi_pulse":{"laser_power":power}})
+        return power
+
+
+    def estimate_snv_rabi_period(self, amplitude_percent):
+        """Estimate a full period at the requested amplitude without assuming linearity."""
+        amplitude_percent=float(amplitude_percent)
+        if not np.isfinite(amplitude_percent) or not 0<amplitude_percent<=100:
+            raise ValueError('MW amplitude must be in (0,100] percent.')
+        rp=self.rabi_parameters.get('snv_e1_e2')
+        if rp is None:
+            if np.isclose(amplitude_percent,self.setup_parameters.electron.electron_rabi_opx_amp):
+                return float(self.setup_parameters.electron.electron_rabi_period)
+            raise ValueError('No measured amplitude-to-Rabi calibration. Use a manual period list or calibrate MW Rabi first.')
+        data=pd.read_csv(os.path.join(self.log_folder,'snv_e1_e2_rabi.dat'),sep='\t')
+        amplitude=amplitude_percent/100
+        if not data.amp0.min()<=amplitude<=data.amp0.max():
+            raise ValueError('Requested MW amplitude is outside the measured Rabi calibration range.')
+        frequency=float(np.asarray(rp.omega(amplitude=[amplitude])).ravel()[0])
+        if not np.isfinite(frequency) or frequency<=0:raise ValueError('No positive measured Rabi frequency at this amplitude.')
+        return 1000/frequency
+
+    def save_mw_gate_timing_calibration(self, summary):
+        """Publish both gates together, setting the shared amplitude and physical durations."""
+        from qudi.logic.transition_tracker_settings import atomic_json
+        selected=summary['selected']
+        if set(selected)!={'pi','pi/2'}:raise ValueError('Both pi and pi/2 calibrations are required.')
+        amplitude=validate('electron','electron_rabi_opx_amp',float(summary['amplitude_percent']))
+        pi=validate('electron','electron_pi_duration',selected['pi']['duration_ns'])
+        half=validate('electron','electron_pi_half_duration',selected['pi/2']['duration_ns'])
+        # Preserve the full measured record; gate durations need not be in a 2:1 ratio.
+        atomic_json(os.path.join(self.log_folder,'snv_mw_gate_timings.json'),summary)
+        self.update_setup_parameters({'electron':dict(electron_rabi_opx_amp=amplitude,
+            electron_pi_duration=pi,electron_pi_half_duration=half,
+            electron_pi_opx_amp=amplitude,electron_pi_half_opx_amp=amplitude,
+            electron_rabi_period=4*half)})
+        return pi,half
+
+
+    def save_mw_gate_amplitude_calibration(self, summary):
+        """Save the two independent amplitudes; hold their calibrated durations fixed."""
+        from qudi.logic.transition_tracker_settings import atomic_json
+        selected=summary['selected']
+        if set(selected)!={'pi','pi/2'}:raise ValueError('Both gates require a completed fine calibration.')
+        pi=validate('electron','electron_pi_duration',selected['pi']['duration_ns'])
+        half=validate('electron','electron_pi_half_duration',selected['pi/2']['duration_ns'])
+        pi_amp=validate('electron','electron_pi_opx_amp',selected['pi']['amplitude_percent'])
+        half_amp=validate('electron','electron_pi_half_opx_amp',selected['pi/2']['amplitude_percent'])
+        atomic_json(os.path.join(self.log_folder,'snv_mw_gate_amplitudes.json'),summary)
+        self.update_setup_parameters({'electron':dict(electron_pi_duration=pi,electron_pi_half_duration=half,
+            electron_pi_opx_amp=pi_amp,electron_pi_half_opx_amp=half_amp)})
+        return pi_amp,half_amp

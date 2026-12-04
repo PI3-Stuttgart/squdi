@@ -1,0 +1,3 @@
+init_state,shots,histogram_photons,background_photons,gated_photons,background_in_signal_estimate,net_histogram_photons
+e1,4882267,6162,231,7537,154.0,6008.0
+e2,5163929,44,24,68,16.0,28.0

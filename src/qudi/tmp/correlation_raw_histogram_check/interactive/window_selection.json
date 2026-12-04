@@ -1,0 +1,67 @@
+{
+  "normalization": "total_counts",
+  "collection_windows_ns": {
+    "early": [
+      179.5,
+      205.0
+    ],
+    "late": [
+      623.75,
+      649.0
+    ]
+  },
+  "count_settings": {
+    "initial_max": 2.0,
+    "ssr_threshold": 4.0,
+    "final_min": 1.0,
+    "photon_threshold": 0.0,
+    "exactly_one": true
+  },
+  "gaussian_centers_ns": {
+    "early": 176.59330179548908,
+    "late": 620.5498446149993
+  },
+  "collection_windows_relative_ns": {
+    "early": [
+      2.906698204510917,
+      28.406698204510917
+    ],
+    "late": [
+      3.2001553850006985,
+      28.4501553850007
+    ]
+  },
+  "zoom_views_ns": {
+    "early": [
+      166.59330179548908,
+      210
+    ],
+    "late": [
+      610.5498446149993,
+      654
+    ]
+  },
+  "sources": [
+    "F:\\Data\\NuclearOps\\Qinu\\spin_photon_corr_MW\\20261103-h17m23s51_spin_photon_corr_MW\\histogram_shots\\104470d67e674ea2a5dc8239f0b75261.npz",
+    "F:\\Data\\NuclearOps\\Qinu\\spin_photon_corr_MW\\20261103-h17m23s51_spin_photon_corr_MW\\histogram_shots\\253cacdf04714e7e81127c4aad2537be.npz",
+    "F:\\Data\\NuclearOps\\Qinu\\spin_photon_corr_MW\\20261103-h17m23s51_spin_photon_corr_MW\\histogram_shots\\26cbe9b033eb4dc39b56b032f9771bae.npz",
+    "F:\\Data\\NuclearOps\\Qinu\\spin_photon_corr_MW\\20261103-h17m23s51_spin_photon_corr_MW\\histogram_shots\\335b310147184f9cb2a8db31a471abcf.npz",
+    "F:\\Data\\NuclearOps\\Qinu\\spin_photon_corr_MW\\20261103-h17m23s51_spin_photon_corr_MW\\histogram_shots\\6dd3f351bf624457bdcdb2c000442fe8.npz",
+    "F:\\Data\\NuclearOps\\Qinu\\spin_photon_corr_MW\\20261103-h17m23s51_spin_photon_corr_MW\\histogram_shots\\813bd1d0c7634711987d000ac9349b2e.npz",
+    "F:\\Data\\NuclearOps\\Qinu\\spin_photon_corr_MW\\20261103-h17m23s51_spin_photon_corr_MW\\histogram_shots\\8a8e200f830a43b6b87230218007f326.npz",
+    "F:\\Data\\NuclearOps\\Qinu\\spin_photon_corr_MW\\20261103-h17m23s51_spin_photon_corr_MW\\histogram_shots\\90aacdbd6478487fbb3a223a55157236.npz",
+    "F:\\Data\\NuclearOps\\Qinu\\spin_photon_corr_MW\\20261103-h17m23s51_spin_photon_corr_MW\\histogram_shots\\95eddcda8aa3491c8b2c76302bb6ba4a.npz",
+    "F:\\Data\\NuclearOps\\Qinu\\spin_photon_corr_MW\\20261103-h17m23s51_spin_photon_corr_MW\\histogram_shots\\99ad0f3aa80b4679b798a9e993c703b4.npz",
+    "F:\\Data\\NuclearOps\\Qinu\\spin_photon_corr_MW\\20261103-h17m23s51_spin_photon_corr_MW\\histogram_shots\\a3344f76b69a40259a6d4e63702c8347.npz",
+    "F:\\Data\\NuclearOps\\Qinu\\spin_photon_corr_MW\\20261103-h17m23s51_spin_photon_corr_MW\\histogram_shots\\b7f858fe2835482c8166faacf0817566.npz",
+    "F:\\Data\\NuclearOps\\Qinu\\spin_photon_corr_MW\\20261103-h17m23s51_spin_photon_corr_MW\\histogram_shots\\b899060afe0644be973b6838db77fc0b.npz",
+    "F:\\Data\\NuclearOps\\Qinu\\spin_photon_corr_MW\\20261103-h17m23s51_spin_photon_corr_MW\\histogram_shots\\bcd928f074334f268d7bf789ff544957.npz",
+    "F:\\Data\\NuclearOps\\Qinu\\spin_photon_corr_MW\\20261103-h17m23s51_spin_photon_corr_MW\\histogram_shots\\cf59a91d00074b79b87a74d804984ebe.npz",
+    "F:\\Data\\NuclearOps\\Qinu\\spin_photon_corr_MW\\20261103-h17m23s51_spin_photon_corr_MW\\histogram_shots\\d768a4fd72c74b469b027f73baa48b2d.npz",
+    "F:\\Data\\NuclearOps\\Qinu\\spin_photon_corr_MW\\20261103-h17m23s51_spin_photon_corr_MW\\histogram_shots\\d8f48b57a21340fdba07a4f60c24c1cb.npz",
+    "F:\\Data\\NuclearOps\\Qinu\\spin_photon_corr_MW\\20261103-h17m23s51_spin_photon_corr_MW\\histogram_shots\\deccf2b02ff34771affbd5fc31709588.npz",
+    "F:\\Data\\NuclearOps\\Qinu\\spin_photon_corr_MW\\20261103-h17m23s51_spin_photon_corr_MW\\histogram_shots\\e69ee7d32757422a92dcd74809527d67.npz",
+    "F:\\Data\\NuclearOps\\Qinu\\spin_photon_corr_MW\\20261103-h17m23s51_spin_photon_corr_MW\\histogram_shots\\f0fd6e1361124738bb1925c8d919f161.npz"
+  ],
+  "accepted_acquisition_time_s": 2249.7349999999997
+}

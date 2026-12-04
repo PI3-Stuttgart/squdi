@@ -17,16 +17,16 @@ from numbers import Real
 
 import numpy as np
 import pandas as pd
-from qm.qua import align, amp, declare, fixed, for_, play, set_dc_offset, wait
+from qm.qua import align, amp, assign, declare, fixed, for_, play, set_dc_offset, wait
 from qm.qua._expressions import QuaArrayVariable, QuaVariable
 from qualang_tools.units import unit
 from qudi.core.connector import Connector
 from qudi.core.module import LogicBase
-
 from qudi.hardware.OPX.OPX_holder import OPX
 from qudi.logic.aom_power_calibration_logic import AOMPowerCalibrationLogic
 from qudi.logic.ple.ple_scanner_logic import PLEScannerLogic
 from qudi.logic.transition_tracker import TransitionTracker
+from qudi.logic.transition_tracker_settings import DIGITAL_DELAY_CHANNELS
 
 u = unit(coerce_to_integer=True)
 
@@ -145,6 +145,16 @@ class NuclearOpsOPXUtils(LogicBase):
         state on the module itself so first-run binding also works via a proxy.
         """
         self._setup_parameters = snapshot
+
+    def apply_digital_delays(self, qm) -> None:
+        """Apply the run's tracker delays before executing a userscript program."""
+        delays = self.setup_parameters.digital_delays
+        for name, (element, digital_input) in DIGITAL_DELAY_CHANNELS.items():
+            # The QM API accepts physical ns, not QUA clock cycles.
+            qm.set_digital_delay(element, digital_input, getattr(delays, name))
+        # Same physical outputs/delays, independently scheduled by the pair script.
+        qm.set_digital_delay('Laser_620_pi_PPG_trigger', 'trigger', delays.laser_620_pi_ppg)
+        qm.set_digital_delay('Laser_620_pi_AOM_gate', 'trigger', delays.laser_620_pi_aom)
 
     def create_fast_sweep_qua_arrays(self, current_iterator_df: pd.DataFrame, scales=None):
         self.current_iterator_df = current_iterator_df
@@ -488,6 +498,24 @@ class NuclearOpsOPXUtils(LogicBase):
             pulse, laser_name, duration_ns if duration_ns is not None else duration_ns_qua
         )
 
+    def play_optical_pi_triggers(self, aom_gates, ppg_start_ns=0, *, excitation=True, ppg_duration_ns=16):
+        """Schedule separate AOM and PPG TTLs from aligned element timelines."""
+        aom = 'Laser_620_pi_AOM_gate'
+        ppg = 'Laser_620_pi_PPG_trigger'
+        aom_end_ns = 0
+        for offset_ns, duration_ns in aom_gates:
+            start_ns = ppg_start_ns + offset_ns
+            if start_ns > aom_end_ns:
+                wait(self.duration_ns_to_qua(start_ns - aom_end_ns), aom)
+            if excitation:
+                self.laser_pulse(aom, duration_ns=duration_ns)
+            else:
+                wait(self.duration_ns_to_qua(duration_ns), aom)
+            aom_end_ns = start_ns + duration_ns
+        if ppg_start_ns:
+            wait(self.duration_ns_to_qua(ppg_start_ns), ppg)
+        self.laser_pulse(ppg, duration_ns=ppg_duration_ns)
+
     def multiple_laser_pulses(
         self,
         laser_names: list[str],
@@ -631,6 +659,35 @@ class NuclearOpsOPXUtils(LogicBase):
             duration=self.duration_ns_to_qua(self.setup_parameters.general.tt_trigger_length),
         )
 
+    def hist_trigger(self) -> None:
+            """Play the standard histogram trigger TTL pulse."""
+            play(
+                pulse="trigit",
+                element="Hist_Trigger",
+                duration=self.duration_ns_to_qua(self.setup_parameters.general.tt_trigger_length),
+            )
+
+    def prepare_pause(self, duration_key: str) -> None:
+        """Precompute a named pause's clock cycles at the current sweep point.
+
+        Call inside the sweep loop, before preparation and strict timing.
+        Subsequent ``pause(duration_key, ...)`` calls reuse this value until
+        the next preparation. Call again whenever the sweep value changes.
+        Literal parameters need no runtime calculation.
+        """
+        if not isinstance(duration_key, str):
+            raise TypeError("prepare_pause expects a parameter name, e.g. 'tau'")
+        duration_ns, duration_ns_qua = self._get_python_number_or_qua_value(
+            duration_key, "pause duration_ns"
+        )
+        if duration_ns is not None:
+            self._prepared_pause_cycles[duration_key] = self.duration_ns_to_qua(int(duration_ns))
+            return
+
+        if duration_key not in self._prepared_pause_cycles:
+            self._prepared_pause_cycles[duration_key] = declare(int)
+        assign(self._prepared_pause_cycles[duration_key], duration_ns_qua / 4)
+
     def pause(
         self,
         duration_ns: int | QuaVariable[int] | str,
@@ -648,17 +705,25 @@ class NuclearOpsOPXUtils(LogicBase):
         Literal durations and sweep parameters are both converted from ns to
         OPX clock cycles exactly once. Strict-timing feasibility is checked by
         the QM compiler.
+
+        For a swept duration in strict timing, call ``prepare_pause("tau")``
+        at each sweep point before preparation. ``pause("tau", ...)`` then
+        uses the precomputed cycles without arithmetic between MW pulses.
+        Unprepared parameters retain the usual runtime conversion.
         """
 
-        _duration_ns, _duration_ns_qua = self._get_python_number_or_qua_value(
-            duration_ns, "pause duration_ns"
-        )
-
-        duration_cycles = (
-            self.duration_ns_to_qua(int(_duration_ns))
-            if _duration_ns is not None
-            else _duration_ns_qua / 4
-        )
+        prepared = getattr(self, "_prepared_pause_cycles", {})
+        if isinstance(duration_ns, str) and duration_ns in prepared:
+            duration_cycles = prepared[duration_ns]
+        else:
+            _duration_ns, _duration_ns_qua = self._get_python_number_or_qua_value(
+                duration_ns, "pause duration_ns"
+            )
+            duration_cycles = (
+                self.duration_ns_to_qua(int(_duration_ns))
+                if _duration_ns is not None
+                else _duration_ns_qua / 4
+            )
         selected_elements = (
             ()
             if elements is None
@@ -669,6 +734,7 @@ class NuclearOpsOPXUtils(LogicBase):
         wait(duration_cycles, *selected_elements)
 
     def init_program(self) -> None:
+        self._prepared_pause_cycles = {}
         self.i_1 = declare(self.get_fast_sweep_qua_type(0))
         self.i_2 = declare(self.get_fast_sweep_qua_type(1))
 

@@ -1,0 +1,6 @@
+start_ns,stop_ns,value,ci95_low,ci95_high,overlap_pairs,control_pairs,gate_pair_ratio,background_subtracted,status,intrinsic_indistinguishability
+1.5,25.0,0.6052631578947368,0.26546250627781764,0.7982823486259474,15,38,1.0,False,provisional_raw_path_contrast,
+1.5,15.0,0.8461538461538461,0.5565437531456312,0.9609812117395713,4,26,1.0,False,provisional_raw_path_contrast,
+3.0,25.0,0.6,0.13764777675013007,0.828553202317158,10,25,1.0,False,provisional_raw_path_contrast,
+5.0,25.0,0.6923076923076923,0.004018815483214033,0.9269145765098199,4,13,1.0,False,provisional_raw_path_contrast,
+1.5,30.0,0.5227272727272727,0.17999961393862918,0.7304366525855177,21,44,1.0,False,provisional_raw_path_contrast,

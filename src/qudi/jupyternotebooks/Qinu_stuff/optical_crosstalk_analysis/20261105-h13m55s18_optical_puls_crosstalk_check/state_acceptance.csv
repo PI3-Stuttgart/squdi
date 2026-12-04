@@ -1,0 +1,3 @@
+init_state,recorded_shots,timing_valid_shots,initial_ssr_pass,initial_ssr_and_csr_pass,all_checks_pass,selected_shots,published_events
+e1,10000000,10000000,9409416,7921039,4882267,4882267,7537
+e2,10000000,10000000,9616997,8111130,5163929,5163929,68

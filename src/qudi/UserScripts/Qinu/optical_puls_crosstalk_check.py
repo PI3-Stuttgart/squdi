@@ -1,6 +1,17 @@
+"""Optical crosstalk check with separate histograms for each sweep/init state.
+
+The histogram GUI supplies detector, binning, range and reference settings.
+Select the reference wired to OPX Hist_Trigger (currently TT_attodry_trigger,
+TT channel 8 in Qinu). The live histogram resets after warmup for each acquisition.
+State-labelled NPZ, DAT and PNG exports are written to histogram_acquisitions/;
+histogram_shots/ retains shot-linked timestamps and the original SSR/CSR counts.
+"""
 import importlib
 import os
 from collections import OrderedDict
+from pathlib import Path
+from types import MethodType
+from uuid import uuid4
 
 import qudi.hardware.OPX.program_container as pc
 import qudi.UserScripts.helpers.sequence_creation_helpers as sch
@@ -44,6 +55,14 @@ def ret_ret_mcas(pdc):
         qua_array_2 = ou.get_fast_sweep_qua_array(1)
         init_state = current_iterator_df["init_state"].unique()[0]
         # SSR_state = current_iterator_df["SSR_state"].unique()[0]
+
+        aom_gate_duration = ou.duration_ns_to_qua(
+        ou.setup_parameters.optical_pi_pulse.pulse_duration)
+
+        collection_window = ou.duration_ns_to_qua(16)
+
+        correlation_elements = ("Laser_620_pi", "Gate_Trigger", "Memory_Trigger")
+
         with qua.program() as myprog:
             i = qua.declare(int)
             qua.assign(i, 5)
@@ -55,26 +74,46 @@ def ret_ret_mcas(pdc):
             with infinite_loop_():
                 with for_(*from_array(ou.i_1, qua_array_1)):
                     with for_(*from_array(ou.i_2, qua_array_2)):
-                        # with qua.if_(i >= ):
-                        sna.crc(mcas, set_laser_power=False)
-                            ### Init in e1 or e2 ###
-                        #    qua.assign(i, 0)
-                        #    ou.pause(100)
+                        with qua.if_(i >= 50):
+                            sna.crc(mcas, set_laser_power=False)
+                            qua.assign(i, 0)
 
-                        sna.electron_init(mcas=mcas, state=init_state, set_laser_power=False)
+                        sna.electron_init(mcas, init_state, set_laser_power=False)
                         sna.ssr(mcas, state="e2" if init_state == "e1" else "e1", set_laser_power=False)
-                        sna.optical_pi_pulse(
-                            mcas,
-                            couting_duration=50,
-                            set_laser_power=False,
-                        )
-                        # qua.assign(i, i + 1)
+                        ou.pause(100)
                         qua.align()
-                        sna.csr(mcas, set_laser_power=False)
+                        with qua.strict_timing_():
+                            ou.hist_trigger()
+                            qua.wait(50, *correlation_elements)
+                            ou.gate_trigger()
+                            ou.laser_pulse("Laser_620_pi", duration_ns=4 * aom_gate_duration)
+                            qua.wait(aom_gate_duration + collection_window, "Memory_Trigger")
+                            ou.memory_trigger()
+                        qua.align()
+                        sna.ssr(mcas, init_state, set_laser_power=False)
+                        sna.csr(mcas)
+                        qua.assign(i, i + 1)
         mcas.program = myprog
         return mcas
 
     return ret_mcas
+
+
+def save_state_histogram(self):
+    """Label each acquisition's histogram without modifying shared NuclearOps code."""
+    if not getattr(self, "do_save", True):
+        return
+    state, = self.current_iterator_df["init_state"].unique()
+    sweep, = self.current_iterator_df["sweeps"].unique()
+    snapshot = self._histogram_logic.histogram_session("snapshot", self._histogram_owner_token)
+    metadata = {**snapshot["metadata"],
+                "scope": "one acquisition; histogram reset after RF warmup",
+                "scan_rows": self.current_iterator_df.to_dict(orient="records"),
+                "counted_shots": len(self.ana_trace.trace) // len(self.ana_trace.analyze_sequence)}
+    self._histogram_acquisition_metadata = metadata
+    prefix = Path(self.save_dir) / "histogram_acquisitions" / (
+        f"sweep_{int(sweep):03d}_init_{state}_{uuid4().hex}")
+    self._write_histogram_snapshot({**snapshot, "metadata": metadata}, str(prefix))
 
 
 def settings(pdc={}):
@@ -83,8 +122,9 @@ def settings(pdc={}):
 
     # ana_seq = [["result", ">", 0, 1, 0, 1]]
     ana_seq = [
-                ["init", "<", nuclear.setup_parameters.ssr.init_threshold, 1, 0, 1], 
-                ["result", ">", 0, 1, 0, 1], 
+                ["init", "<", nuclear.setup_parameters.ssr.init_threshold, 1, 0, 1],
+                ["result", ">", 0, 1, 0, 1, 3],
+                ["init", ">", nuclear.setup_parameters.ssr.threshold, 1, 0, 1],
                 ["init", ">", nuclear.setup_parameters.csr.csr_threshold, 1, 0, 1]]
     # what does each entry do?
     # ana_seq[0]: ? 'result' or 'init', init - for postselection
@@ -94,14 +134,6 @@ def settings(pdc={}):
     # ana_seq[4]: set to 100 --> no counts measured; set to 7 --> counts can be measured; --> delta - exclusion zone. n > threshold +delta, or n< threhold - delta.
     # ana_seq[5]: "number of results" --> ssr = cnot1 + laser1 + cnot2 + laser2, -> n=2, etc.. laser2-laser1,  histograms are centered around 0,
 
-    nuclear.queue.awg._qm.set_digital_delay("Gate_Trigger", "trigger", 823 * u.ns)  # 805 # 823 for PSB
-    nuclear.queue.awg._qm.set_digital_delay("Memory_Trigger", "trigger", 823 * u.ns)  # 805  # 823 for PSB
-    nuclear.queue.awg._qm.set_digital_delay("Laser_620_det", "marker", (248 + 100) * u.ns)
-    nuclear.queue.awg._qm.set_digital_delay("Laser_620", "marker", (150 + 100) * u.ns)
-    nuclear.queue.awg._qm.set_digital_delay("Laser_520", "AOM", (235 + 100) * u.ns)
-    nuclear.queue.awg._qm.set_digital_delay("Laser_520", "Laser", (235 + 100) * u.ns)
-    nuclear.queue.awg._qm.set_digital_delay("Laser_450", "Laser", (580 + 100) * u.ns)
-    nuclear.queue.awg._qm.set_digital_delay("Laser_620_pi", "ppg", 570 * u.ns)
     sch.settings(
         nuclear=nuclear,
         ret_mcas=ret_ret_mcas(pdc),
@@ -111,36 +143,20 @@ def settings(pdc={}):
     )
 
     # nuclear.x_axis_title = "Freq [MHz]"
-    # nuclear.analyze_type = 'consecutive'
-    nuclear.analyze_type = "average"  # experimental feature for the fast
-    nuclear.save_smartly = False  ## Doesnt save 0 in the trace only.
-    nuclear.no_trace = False  ##Doesnt save the trace
-    nuclear.save_trace_efficient = True
 
-    # PLE refocus
-    nuclear.do_ple_refocus_A1 = False
-    nuclear.lock_laser_to_wavemeter = True
-    nuclear.ple_refocus_interval = 10 * 60
-
-    nuclear.queue.gated_counter.trace.consecutive_valid_result_numbers = [0]
-    nuclear.queue.gated_counter.trace.average_results = False
-
-    nr_repeating_intergration: int = 50_000
-
+    nr_repeating_intergration: int = 500_000
 
     nuclear.parameters = OrderedDict(
         (
             # ("B_phi", [0]),
             # ("B_theta", [0]),
             # ("B_amp", B_amp),
-            ("sweeps", range(10)),
+            ("sweeps", range(50)),
             ("click_channel", [2]),
-            ("init_state", ["e1", "e2"]),
+            ("init_state", (["e1", "e2"], "slow")),
             # ("SSR_state", ["e1", "e2"]),
-            ("pulse_shape_ppg", ["gaussian"]),
-            ("pulse_width_ppg", [2]),
-            ("pulse_delay_ppg", [0]),  # ns
-            ("Laser_620_pi_power", ([3_200], "slow")),
+            #("pulse_delay_ppg", [0]),  # ns
+            ("Laser_620_pi_power", ([nuclear.setup_parameters.optical_pi_pulse.laser_power], "slow")),
             # ("wait_between_SSR", [100]),  # ns
         )
     )
@@ -152,6 +168,10 @@ def settings(pdc={}):
         * nr_repeating_intergration
         * len(ana_seq),
     )
+    nuclear.use_hist = True
+    nuclear.histogram_per_acquisition = True
+    nuclear.save_hist_timetags = True
+    nuclear.save_acquisition_histogram = MethodType(save_state_histogram, nuclear)
 
 
 def run_fun(abort, **kwargs):

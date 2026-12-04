@@ -258,8 +258,10 @@ class GatedCounter(GenericLogic):
         else:
             self.gated_counter_data = next(iter(self.gated_counter_data_by_apd.values()))
 
-    def _analyze_current_trace_for_plot(self):
+    def _analyze_current_trace_for_plot(self,final=False):
         self.set_progress()
+        if getattr(self,'_counter_readouts_complete',False) and not final:
+            return False # Final processing happens once, after the sequence halt.
         if not self.analyze_trace_during_experiment or self.progress <= 0:
             return False
 
@@ -279,12 +281,19 @@ class GatedCounter(GenericLogic):
     def update_live_trace(self):
         """Read current TimeTagger data and update the GUI while acquisition is running."""
         self._read_gated_counter_data()
+        if getattr(self,'_progress_only_acquisition',False):
+            self.set_progress()
+            return
         if self._analyze_current_trace_for_plot() and hasattr(self, "_gui"):
             self.sigTraceUpdated.emit(self.effective_subtrace_list, self.hist_list)
 
     def read_trace(self):
         print("GC:read_trace")
         self._read_gated_counter_data()
+        if getattr(self,'_progress_only_acquisition',False):
+            # One marker count per attempt; no gate regrouping/SSR dataframe.
+            self.trace.trace=self.gated_counter_data
+            return
         if self.ZPL_counter:
             print("ZPL_counter in gated_counter_logic")
             if self.raw_clicks_processing:
@@ -342,7 +351,7 @@ class GatedCounter(GenericLogic):
         # UNFUG
         if self.analyze_trace_during_experiment:
             print("analyze trace during measurement in gated_counter_logic")
-            self._analyze_current_trace_for_plot()
+            self._analyze_current_trace_for_plot(final=True)
 
     def clear_timetaggers(self):
         for task in self._counter_tasks():
@@ -439,6 +448,7 @@ class GatedCounter(GenericLogic):
         raw_clicks_processing_channels=[0, 1, 2, 3, 4, 5, 6, 7],
         hashed=False,
         seq_name="",
+        progress_only=False,
     ):
         """
         Main function which collects the raw clicks in the gated counter.
@@ -460,6 +470,26 @@ class GatedCounter(GenericLogic):
         self.raw_clicks_processing = raw_clicks_processing
         self.raw_clicks_processing_channels = raw_clicks_processing_channels
         number_of_subtraces = len(self.trace.analyze_sequence)
+        if progress_only and (self.raw_clicks_processing or self.trace.number_of_simultaneous_measurements!=1
+                or len(self.trace.analyze_sequence)!=1 or self.trace.analyze_sequence[0][:6]!=['result','>',-1,1,0,1]):
+            raise ValueError('Progress-only acquisition requires one unfiltered single marker-count gate per attempt')
+        self._progress_only_acquisition=bool(progress_only)
+        outputs_stopped=False
+        acquisition_started=None
+        stopped_at=None
+        stop_seconds=0.
+        def stop_outputs():
+            nonlocal outputs_stopped,stopped_at,stop_seconds
+            if turn_off_awgs and not outputs_stopped:
+                self.sigAcquisitionProgress.emit(dict(phase='stopping_acquisition'))
+                started=time.perf_counter()
+                mcas.stop()
+                stop_seconds=time.perf_counter()-started
+                outputs_stopped=True
+                stopped_at=time.perf_counter()
+        # set_progress can detect completion during a live update. Halt there
+        # before any expensive dataframe analysis, not just on the next poll.
+        self._stop_completed_acquisition=stop_outputs
 
         print("GC: count started")
         self.progress = 0
@@ -474,10 +504,10 @@ class GatedCounter(GenericLogic):
             # How does awgs know which sequence to run?
 
             mcas.run()
+            acquisition_started=time.perf_counter()
             self.progress = 0
             self.sigAcquisitionProgress.emit(dict(phase="acquiring", completed=0,
                                                  total=int(self.n_values), estimated=True))
-            i = 0
             last_live_update_time = 0
             while True:
                 # print('stuck in Ready for data...')
@@ -488,21 +518,16 @@ class GatedCounter(GenericLogic):
                 # break
                 ready = self._all_counters_ready()
 
-                if i % 2 == 0:
-                    # why get counts here already? its done at the end of measurement when self.read_trace() is called
-                    # seems like read_trace() is not doing much...
-                    dat = self._fast_counter_device.gated_counter_countbetweenmarkers.getData()
-                    print("-----------------------------------------------------\n", self.progress, len(dat))
-                if time.time() - last_live_update_time >= self.live_update_interval:
+                if ready:
+                    break
+                interval=max(self.live_update_interval,5.) if progress_only else self.live_update_interval
+                if time.time() - last_live_update_time >= interval:
                     self.update_live_trace()
                     last_live_update_time = time.time()
-                i += 1
-                if ready:
-                    # print(self._fast_counter_device.gated_counter_countbetweenmarkers.getData())
-                    break
-                else:
-                    time.sleep(0.1)
-                    # QtTest.QTest.qSleep(100)
+                time.sleep(0.1)
+            # Stop the infinite OPX/PPG sequence BEFORE reading, grouping or
+            # plotting the final trace, including on a user abort.
+            stop_outputs()
             self.read_trace()
             if abort.is_set():
                 self.sigAcquisitionProgress.emit(dict(phase="stopped"))
@@ -517,13 +542,21 @@ class GatedCounter(GenericLogic):
             exc_type, exc_value, exc_tb = sys.exc_info()
             traceback.print_exception(exc_type, exc_value, exc_tb)
         finally:
-            if turn_off_awgs:
-                mcas.stop()
-
-            self.stop_timetaggers()
-
-            # self._fast_counter_device.gated_counter_countbetweenmarkers.stop()
-            self.state = "idle"
+            try:
+                stop_outputs()
+            finally:
+                try:
+                    self.stop_timetaggers()
+                finally:
+                    self._stop_completed_acquisition=None
+                    self._progress_only_acquisition=False
+                    self.state = "idle"
+                    if acquisition_started is not None and stopped_at is not None:
+                        self.last_acquisition_timing=dict(
+                            acquire_seconds=stopped_at-acquisition_started-stop_seconds,
+                            halt_seconds=stop_seconds,
+                            process_seconds=time.perf_counter()-stopped_at)
+                        self.log.info('Acquisition timing: %s',self.last_acquisition_timing)
 
     def set_counter(self):
 
@@ -620,11 +653,14 @@ class GatedCounter(GenericLogic):
 
     def set_progress(self):
         ready = self._all_counters_ready()
+        self._counter_readouts_complete=ready
         if ready:
+            stop=getattr(self,'_stop_completed_acquisition',None)
+            if stop is not None:stop()
             self.progress = int(len(self.gated_counter_data))
         else:
-            nonzero_indices = np.flatnonzero(self.gated_counter_data != 0)
-            self.progress = int(nonzero_indices[-1] + 1) if len(nonzero_indices) else 0
+            nonzero=self.gated_counter_data!=0
+            self.progress=int(len(nonzero)-np.argmax(nonzero[::-1])) if nonzero.any() else 0
         self.sigAcquisitionProgress.emit(dict(
             phase="processing" if ready else "acquiring", completed=self.progress,
             total=int(len(self.gated_counter_data)), estimated=not ready))
@@ -656,6 +692,8 @@ class GatedCounter(GenericLogic):
 
     def update_plot(self):
         print("GC: update_plot")
+        if getattr(self,'_progress_only_acquisition',False):
+            return
         if hasattr(self, "_gui"):
             self.update_plot_data()
 
