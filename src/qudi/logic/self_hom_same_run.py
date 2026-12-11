@@ -470,7 +470,22 @@ def plot_selection_normalized(pairs,report,side_combination_factor=2.,output_dir
     side_reference = table[reference & (table.pulse_offset != 0)]
     if side_reference.raw_pairs.sum() <= 0 or side_reference.available_attempt_pairs.sum() <= 0:
         label = 'outer-window' if outer_window_side_peaks else 'EL'
-        raise ValueError(f'Need nonzero {label} side coincidences.')
+        # A growing acquisition can contain singles but no coincidences yet.
+        # Return raw counts, explicitly leaving normalized values undefined.
+        table['normalized_area'] = np.nan
+        table['normalization_status'] = 'unavailable_no_reference_side_pairs'
+        fig, ax = plt.subplots(figsize=(10, 3.8), constrained_layout=True)
+        for key, shift, color in ((reference_key, -.18, '#AC7AC5'), ('MM', .18, '#49A88E')):
+            rows = table[table.category == key]
+            ax.bar(rows.pulse_offset + shift, rows.raw_pairs, width=.35, color=color, label=key)
+        ax.set(xlabel='Pulse-pair number difference', ylabel='Raw coincidence counts',
+               title=f'Normalization unavailable: no {label} reference side coincidences')
+        ax.legend(frameon=False)
+        if report.get('value') is not None:
+            fig.suptitle(visibility_label(report), fontsize=11)
+        if output_dir is not None:
+            table.to_csv(Path(output_dir)/'selection_normalized_pulse_counts.csv', index=False)
+        return save_fig(fig, output_dir, 'same_run_selection_normalized'), table
     # Keep the finite-block count envelope. Use one zero-offset exposure for every bar.
     central_exposure=float(table.loc[reference&(table.pulse_offset==0),'available_attempt_pairs'].iloc[0])
     reference_rate=side_reference.raw_pairs.sum()/side_reference.available_attempt_pairs.sum()

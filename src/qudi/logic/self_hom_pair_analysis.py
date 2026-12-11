@@ -85,15 +85,21 @@ def load_pair_run(data_dir,spacing_ns=56.,mode='signal',power_nw=None,*,
 
 
 def fit_pair_arrivals(run,delay_ns=56.,detector_offsets_ns=(0.,0.),fit_bin_ns=.2,fit_halfwidth_ns=3.,
-                      first_peak_ns=None,cache_dir=None):
+                      first_peak_ns=None,cache_dir=None,peak_search_ns=None):
     fits={};centers={};edges=run['arrival_edges_ps']/1000
+    # Keep search times in the recorded reference coordinate. New runs start
+    # at 3000 ns after advancing the histogram reference; legacy runs start at 0.
+    search = (edges[0]+100., min(edges[0]+600., edges[-1])) if peak_search_ns is None else tuple(peak_search_ns)
+    if len(search)!=2 or not np.isfinite(search).all() or search[0]>=search[1]:
+        raise ValueError('Peak search must be a finite increasing interval in reference-relative ns')
     if fit_bin_ns+1e-9<np.min(np.diff(edges)):
         raise ValueError('Fit bin cannot be finer than the recorded arrival histogram')
     for d,label in enumerate(('a','b')):
         shifted=edges-detector_offsets_ns[d]
         guess=first_peak_ns[d] if isinstance(first_peak_ns,(tuple,list)) else first_peak_ns
         centers[label],fits[label]=fit_arrival_centers(list(zip(run['source_files'],run['source_metadata'])),
-            shifted,run['spacing_ns'],delay_ns,(0.,0.),guess,(100.,600.),fit_halfwidth_ns,fit_bin_ns,
+            shifted,run['spacing_ns'],delay_ns,(0.,0.),guess,
+            tuple(value-detector_offsets_ns[d] for value in search),fit_halfwidth_ns,fit_bin_ns,
             detector_label=label,cache_dir=cache_dir,
             histogram_counts=run['arrival_counts'][d],histogram_edges=shifted)
     return dict(centers_ns=centers,arrival_fit=fits,trials=run['shots'])

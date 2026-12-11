@@ -22,6 +22,8 @@ Dim index as Long
 Dim rise_time as Long
 Dim low_time as Long
 Dim total_time as Long
+Dim clock_output as Long
+Dim clock_configured as Long
 
 
 
@@ -47,12 +49,18 @@ Function get_vol_z(input_z) As Long
 EndFunction
   
 Init:
-  Conf_DIO(1111b)
+  Conf_DIO(0001b)
+  ' Qudi writes the configured DIO + 1 to PAR_25 before startup.
+  clock_output = PAR_25 - 1
   PAR_20 = 10000000
-  Digout(9, 1)
+  clock_configured = 0
+  If ((clock_output >= 0) And (clock_output <= 7)) Then
+    clock_configured = 1
+    Digout(clock_output, 1)
+  EndIf
   index = 0
 Event:  
-  If (PAR_24 = 1) Then
+  If ((PAR_24 = 1) And (clock_configured = 1)) Then
     If (index = 0) Then
       Processdelay = 3 * 10000000
       index = index + 1
@@ -72,9 +80,9 @@ Event:
         index = 0
         PAR_23 = 0
       EndIf
-      Digout(9, 0)
+      Digout(clock_output, 0)
       CPU_Sleep(PAR_20/2)
-      Digout(9, 1)
+      Digout(clock_output, 1)
     EndIf
   EndIf
  

@@ -1,0 +1,2 @@
+sequence,reference_power_nw,T2_at_reference_us,T2_at_reference_se_us,log_log_slope,slope_se,chi2,dof,chi2_reduced,n_powers,min_power_nw,max_power_nw
+HahnEcho,1496.897582761955,5.419333291058791,0.1399393479702234,-0.599843942822846,0.03715904341588657,2.437105973285887,4,0.6092764933214717,6,500.0,3000.0

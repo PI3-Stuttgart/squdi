@@ -2,16 +2,16 @@ import importlib
 import os
 from collections import OrderedDict
 
-from qm import qua
-from qm.qua import declare, for_each_, infinite_loop_
-from qualang_tools.units import unit
-
+import numpy as np
 import qudi.hardware.OPX.program_container as pc
 import qudi.UserScripts.helpers.sequence_creation_helpers as sch
 import qudi.UserScripts.helpers.shared as ush
 
 # import qudi.UserScripts.helpers.snippets_awg as sna
 import qudi.UserScripts.helpers.snippets_awg_OPX as sna
+from qm import qua
+from qm.qua import declare, for_each_, infinite_loop_
+from qualang_tools.units import unit
 from qudi.hardware.OPX import OPX_utils
 from qudi.logic.nuclear_ops_opx_utils import NuclearOpsOPXUtils
 from qudi.logic.NuclearOPs import NuclearOPs
@@ -33,6 +33,32 @@ with open(os.path.abspath(__file__).split(".")[0] + ".py", "r", encoding="utf-8"
     meas_code = f.read()
 
 
+def long_readout_pause(ou, duration_ns):
+    """Schedule a slow T1 delay without overflowing a QUA integer.
+
+    Keep ns in the saved scan, convert on the host, and emit waits of at
+    most one second (250 million OPX cycles). No long ns value enters QUA.
+    """
+    if not np.isfinite(duration_ns) or duration_ns < 0 or int(duration_ns) != duration_ns:
+        raise ValueError("readout_delay must be a finite nonnegative integer in ns")
+    duration_ns = int(duration_ns)
+    if duration_ns % 4 or (0 < duration_ns < 16):
+        raise ValueError("readout_delay must be zero or >=16 ns on the 4 ns grid")
+    chunk_ns = 1_000_000_000
+    chunks, remainder = divmod(duration_ns, chunk_ns)
+    # Avoid a final wait shorter than the OPX minimum of four cycles.
+    if chunks and 0 < remainder < 16:
+        chunks -= 1
+        tail = [chunk_ns - 16, remainder + 16]
+    else:
+        tail = [remainder] if remainder else []
+    qua.align()
+    for _ in range(chunks):
+        ou.pause(chunk_ns, align_before=False)
+    for wait_ns in tail:
+        ou.pause(wait_ns, align_before=False)
+
+
 def ret_ret_mcas(pdc):
     def ret_mcas(self, current_iterator_df, sequence_name=None):
         """This function creates the sequence for the current itterator and returns the mcas object with the sequence programmed in it."""
@@ -47,6 +73,10 @@ def ret_ret_mcas(pdc):
         MW_f = current_iterator_df["MW_f"].unique()[0]
         MW_amp = current_iterator_df["MW_amp"].unique()[0]
         MW_pi_len = current_iterator_df["MW_pi_len"].unique()[0]
+        delays = current_iterator_df["readout_delay"].unique()
+        if len(delays) != 1 or "readout_delay" in ou.fast_sweeps_qua:
+            raise ValueError("readout_delay must be a slow parameter for long T1 waits")
+        readout_delay_ns = delays[0]
 
         #
         # qua.update_frequency("NV", new_frequency=ou.setup_parameters.electron.IQ_freq)
@@ -54,9 +84,8 @@ def ret_ret_mcas(pdc):
             ou.init_program()
             sna.setup_laser_powers(mcas)
             with infinite_loop_():
-                ou.i_1 = declare(int)
                 qua.update_frequency("MW", MW_f)
-                ou.pause(500 // 4)
+                ou.pause(500)
 
                 with for_each_(ou.i_1, qua_array_1), for_each_(ou.i_2, qua_array_2):
                     sna.crc(mcas)
@@ -69,7 +98,9 @@ def ret_ret_mcas(pdc):
                     ou.pause(1000)
                     if pi_bool == "mw_pi":
                         qua.play("x" * qua.amp(MW_amp), "MW", duration=MW_pi_len * u.ns)
-                    ou.pause("readout_delay")
+                        qua.play("x" * qua.amp(MW_amp), "MW", duration=MW_pi_len * u.ns)
+
+                    long_readout_pause(ou, readout_delay_ns)
                     sna.ssr(mcas, state=init_state)
                     sna.csr(mcas)
 
@@ -101,16 +132,16 @@ def settings(pdc={}):
         meas_code=meas_code,
     )
 
-    nuclear.x_axis_title = "Freq [MHz]"
+    nuclear.x_axis_title = "Readout delay [ns]"
 
     nr_repeating_intergration: int = 500
 
     # readout_delay = np.linspace(0, 2_000, 10) * 1e3  # ns -> us
-    readout_delay = np.unique(np.rint(np.logspace(2, 8, num=50)).astype(int))
+    readout_delay = np.unique((4 * np.rint(np.logspace(2, 10, num=70) / 4)).astype(np.int64))
     nuclear.parameters = OrderedDict(
         (
             ("sweeps", range(20)),
-            ("readout_delay", readout_delay),
+            ("readout_delay", (readout_delay, "slow")),
             ("click_channel", [2]),  # nW
             ("init_state", ["e1"]),
             ("MW_f", [nuclear.setup_parameters.electron.IQ_freq]),

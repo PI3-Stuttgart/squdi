@@ -664,7 +664,8 @@ class NuclearOpsOPXUtils(LogicBase):
             play(
                 pulse="trigit",
                 element="Hist_Trigger",
-                duration=self.duration_ns_to_qua(self.setup_parameters.general.tt_trigger_length),
+                #duration=self.duration_ns_to_qua(self.setup_parameters.general.tt_trigger_length),
+                duration=self.duration_ns_to_qua(500),
             )
 
     def prepare_pause(self, duration_key: str) -> None:

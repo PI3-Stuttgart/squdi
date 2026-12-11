@@ -33,7 +33,7 @@ PULSE_SPACINGS_NS = [56.]  # Current analysis: M-M signal versus E-L reference i
 REPETITIONS_PER_BLOCK = 10_000_000
 SWEEPS = 2000
 CRC_EVERY_ATTEMPTS = 100
-COOLDOWN_NS = 16
+COOLDOWN_NS = 25_000
 # Use the tracker states for electron initialization and the final SSR pulse.
 # The final SSR pulse runs outside the recorded HOM gate.
 USE_SPIN_PREP_AND_PROBES = False
@@ -58,7 +58,7 @@ SAVE_PROGRESS_TRACE = False # Keep summary attempt count, not millions of progre
 CONTINUE_AFTER_INVALID_PAIR_BLOCK = True # Invalid blocks remain excluded by analysis.
 MAX_CONSECUTIVE_INVALID_PAIR_BLOCKS = 3 # Stop persistent failures rather than silently collecting nothing.
 PAIR_MAX_ATTEMPT_OFFSET = 20  # Records BOTH signs and cross-CRC candidates.
-PAIR_ARRIVAL_RANGE_NS = (0.,800.) # Relative to reference; no E/M/L or decay cut.
+PAIR_ARRIVAL_RANGE_NS = (3600.,4200.) # Reference moved 3 us earlier; preserve the same photon acceptance.
 PAIR_HISTOGRAM_BIN_NS = .2
 PAIR_MAX_CLICKS_PER_ATTEMPT = 256 # Buffer overflow invalidates block, never silently truncates.
 PAIR_MAX_RECORDS_PER_BLOCK = 2_000_000
@@ -240,10 +240,15 @@ def ret_ret_mcas(pdc=None):
                             sna.electron_init(mcas, state=init_state, set_laser_power=False)
                         qua.align()
                         with qua.strict_timing_():
+                            # The progress counter and online pairing require
+                            # exactly one reference INSIDE the collection gate.
                             ou.gate_trigger()
-                            qua.wait(8, 'Hist_Trigger')  # Reference follows the gate opening.
+                            qua.wait(8, 'Hist_Trigger')
                             ou.hist_trigger()
                             qua.align(*elements)
+                            # Keep the reference 3 us earlier relative to the
+                            # photons without moving it outside the gate.
+                            qua.wait(750, *elements)
                             ppg_start_ns = OPTICAL_REFERENCE_LEAD_NS
                             if len(aom_gates) == 1:
                                 qua.wait(ppg_start_ns // 4, *elements)

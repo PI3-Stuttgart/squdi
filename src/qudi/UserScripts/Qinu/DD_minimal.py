@@ -102,10 +102,10 @@ def settings(pdc=None):
         ("click_channel", [2]),
         ("init_state", ["e1"]),
         ("SSR_state", ["e1"]),
+        ("cooldown_time", [1_000_000, 5_000_000, 10_000_000, 20_000_000, 50_000_000, 100_000_000, 200_000_000]),
         ("tau", tau_array),
         ("sequence", (["HahnEcho"], "slow")),
         ("last_pulse", (["x", "-x"], "slow")),
-        ("cooldown_time", [17_000_000]),
     ])
     nuclear.number_of_simultaneous_measurements = len(tau_array)
     nuclear.queue.gated_counter.set_n_values(

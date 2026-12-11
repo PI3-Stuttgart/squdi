@@ -2,6 +2,9 @@ import time
 from typing import Dict, Tuple, Any, Union
 
 from qudi.hardware.jaeger_computer_technik.adwin_base import AdwinBase, AdwinStatus
+from qudi.hardware.jaeger_computer_technik.helpers_adwin import (
+    DIGITAL_INPUTS_PAR, SCAN_CLOCK_PAR, scan_clock_port,
+)
 
 from qudi.core.configoption import ConfigOption
 from qudi.util.mutex import RecursiveMutex
@@ -26,6 +29,7 @@ class DigitalSwitchAdwin(SwitchInterface, AdwinBase):
 
     switch_states_pulsed_outputs = {}
     switches = ConfigOption(name="switches", missing="error")
+    _scan_clock = ConfigOption(name="scan_clock", default=None)
     _default_pulse_length = 0.1  # s
 
     def __init__(self, *args, **kwargs) -> None:
@@ -36,9 +40,47 @@ class DigitalSwitchAdwin(SwitchInterface, AdwinBase):
         self._channels = tuple()
 
     def on_activate(self) -> None:
+        clock_port = None if self._scan_clock is None else scan_clock_port(self._scan_clock)
+        for switch, config in self.switches.items():
+            port = config["port"]
+            if type(port) is not int or not 0 <= port <= 7:
+                raise ValueError(f"ADwin switch {switch!r} must use DIO 0–7.")
+            if port == clock_port:
+                raise ValueError(f"ADwin DIO {port} is reserved for the scan clock, so switch {switch!r} cannot use it.")
         self.boot_adwin()
+        if clock_port is not None:
+            if self.write_par(SCAN_CLOCK_PAR, clock_port + 1) != AdwinStatus.EXECUTED:
+                raise RuntimeError(f"Could not reserve ADwin DIO {clock_port} for the scan clock.")
+        # PAR_27 is the BAS Init-complete handshake; do not claim a port
+        # until Init has set every switch parameter to the release value.
+        if self.write_par(27, 0) != AdwinStatus.EXECUTED:
+            raise RuntimeError("Could not reset ADwin digital-switch startup flag.")
         self.start_adwin_processes(["control_digout.TB0"])
+        deadline = time.monotonic() + 2.0
+        while True:
+            ready, status = self.read_par(27)
+            if status == AdwinStatus.EXECUTED and ready == 1:
+                break
+            if time.monotonic() >= deadline:
+                raise RuntimeError("ADwin digital-switch process did not initialize (PAR_27).")
+            time.sleep(0.01)
+        # BAS Init releases every output (PAR=2). Claim configured ports only,
+        # after Init has completed, so unrelated outputs are never driven.
+        for config in self.switches.values():
+            port = config["port"]
+            par_idx = 8 if port == 0 else port
+            if self.write_par(par_idx, 0) != AdwinStatus.EXECUTED:
+                raise RuntimeError(f"Could not initialize ADwin switch DIO {port}.")
         self._init_pulsed_output_switches()
+
+    def read_digital_input(self, port: int) -> bool:
+        """Read the latest TTL level sampled by the ADwin on DIO 8–15."""
+        if not 8 <= port <= 15:
+            raise ValueError("ADwin digital inputs are DIO 8–15.")
+        sample, status = self.read_par(DIGITAL_INPUTS_PAR)
+        if status != AdwinStatus.EXECUTED:
+            raise RuntimeError(f"Could not read ADwin DIO {port}.")
+        return bool(sample & (1 << (port - 8)))
 
     def on_deactivate(self) -> None:
         """Stops all adwin process needed for the script"""

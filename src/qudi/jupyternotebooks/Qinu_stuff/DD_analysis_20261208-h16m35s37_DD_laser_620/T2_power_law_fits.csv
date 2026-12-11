@@ -1,0 +1,2 @@
+sequence,T0_us,T0_se_us,crossover_power_nw,crossover_power_se_nw,asymptotic_log_log_slope,slope_se,chi2,dof,chi2_reduced,n_powers,at_bound,zero_included
+HahnEcho,52.291231823573455,2.2055321289900984,923.3558751431839,326.85204089526087,-0.719812597114074,0.10953417375918988,1.9712956962170045,4,0.49282392405425113,7,False,True

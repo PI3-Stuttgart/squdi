@@ -26,7 +26,6 @@ EndFunction
 
   
 Init:
-  Conf_DIO(1111b)
   curr_volt_port_7 = 0
   DAC(7, volt2bit(0)) 
   curr_volt_port_7 = FPar_7

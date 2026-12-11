@@ -129,7 +129,7 @@ def settings(pdc={}):
             ("Init_state", ["e1"]),
             ("do_mw", ([True], "slow")),
             # ("SSR_state", ["e1"]),
-            ("MW_pulse_len", [500]),
+            ("MW_pulse_len", [300]),
             ("MW_f", MW_freq_array),
         )
     )

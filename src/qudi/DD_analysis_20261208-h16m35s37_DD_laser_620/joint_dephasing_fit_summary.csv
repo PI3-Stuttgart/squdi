@@ -1,0 +1,2 @@
+sequence,dark_T_us,dark_T_se_us,dark_beta,dark_beta_se,gamma_max_per_us,gamma_max_se_per_us,Psat_nw,Psat_se_nw,chi2_reduced,dof,at_bound,jacobian_rank,n_parameters,saturation_above_range
+HahnEcho,53.17367630906278,1.5446738366357424,1.7925326810576832,0.09980498399147399,0.19534235516192755,0.0354545933395764,2.788088025334698,0.729751655599499,1.0940494056679744,332,False,18,18,False

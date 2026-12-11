@@ -95,6 +95,21 @@ class MeasurementTests(unittest.TestCase):
                 isinstance(i.context_expr,ast.Call) and getattr(i.context_expr.func,'id','')=='strict_timing_' for i in n.items))
             plays=[s.value for s in strict.body if isinstance(s,ast.Expr) and isinstance(s.value,ast.Call) and getattr(s.value.func,'id','')=='play']
             names=[ast.literal_eval(p.args[1]) for p in plays]
+            # The reference must stay inside the gate: progress counting and
+            # online pairing both depend on this ordering. The extra 3 us
+            # belongs between the reference barrier and the optical pulses.
+            self.assertLess(names.index('Gate_Trigger'), names.index('Hist_Trigger'))
+            calls = [s.value for s in strict.body if isinstance(s, ast.Expr)
+                     and isinstance(s.value, ast.Call)]
+            lead_waits = [call for call in calls
+                          if getattr(call.func, 'id', '') == 'wait'
+                          and isinstance(call.args[0], ast.Constant)
+                          and call.args[0].value == 750]
+            self.assertEqual(len(lead_waits), 1)
+            hist_call = plays[names.index('Hist_Trigger')]
+            ppg_call = plays[names.index('Laser_620_pi_PPG_trigger')]
+            self.assertLess(calls.index(hist_call), calls.index(lead_waits[0]))
+            self.assertLess(calls.index(lead_waits[0]), calls.index(ppg_call))
             for name in ['Laser_620_pi_PPG_trigger','Laser_620_pi_AOM_gate','Gate_Trigger','Memory_Trigger','Hist_Trigger']:
                 self.assertEqual(names.count(name),1)
             ppg=plays[names.index('Laser_620_pi_PPG_trigger')]
