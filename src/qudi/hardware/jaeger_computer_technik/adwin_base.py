@@ -21,6 +21,7 @@ class AdwinProcessStatus(Enum):
 
     RUNNING = 1
     NOT_RUNNING = 0
+    STOPPING = -2
     ERROR = -1
 
 
@@ -83,61 +84,136 @@ class AdwinBase(Base):
         # TODO: Implement checks
         return AdwinStatus.EXECUTED
 
-    def start_adwin_processes(self, file_names: List[str], load_processes: bool = True) -> AdwinStatus:
+    @staticmethod
+    def _process_slot_from_filename(file_name: str) -> int:
+        # ADbasic uses TB0 for slot 10, TBA for 11, and TBB for 12.
+        extension = os.path.splitext(file_name)[1].upper()
+        if extension in (".TB0", ".TBA", ".TBB"):
+            return {".TB0": 10, ".TBA": 11, ".TBB": 12}[extension]
+        if len(extension) == 4 and extension[:3] == ".TB" and extension[3] in "123456789":
+            return int(extension[3])
+        raise ValueError(f"Unrecognized ADwin process extension: {file_name}")
+
+    def start_adwin_processes(
+        self,
+        file_names: List[str],
+        load_processes: bool = True,
+        verify_process_status: bool = True,
+    ) -> AdwinStatus:
         """Loads all specified adwin .tb_ files and starts the processes
 
         Args:
             list_file_names (List[str]): List of file names
         """
         for file_name in file_names:
-            if load_processes:
-                self.__adwin.Load_Process(
-                    os.path.join(self.__adwin_processes_path, file_name)
-                )
             # gets Process number from file name
-            int_adw_process_nr = (
-                10 if int(file_name[-1]) == 0 else int(file_name[-1])
-            )
-            # Checks if process is already running, and only starts it if this is not the case
-            if self.__adwin.Process_Status == 1:
-                self.log.info('Adwin process is allready running')
-                return AdwinStatus.EXECUTED
-            else:
+            int_adw_process_nr = self._process_slot_from_filename(file_name)
+            try:
+                # Refuse to replace a process which another client started after
+                # the caller's preflight check. Some shared ADwin installations
+                # return unreliable Process_Status values; callers may explicitly
+                # opt out while Load_Process/Start_Process errors remain fatal.
+                if verify_process_status:
+                    process_status = self.__adwin.Process_Status(
+                        int_adw_process_nr
+                    )
+                    if process_status != 0:
+                        state = (
+                            "pending stop" if process_status == -1 else "running"
+                        )
+                        self.log.error(
+                            f"ADwin process slot {int_adw_process_nr} is {state}; "
+                            "refusing to load or start a replacement."
+                        )
+                        return AdwinStatus.BASE_ERROR
+                if load_processes:
+                    self.__adwin.Load_Process(
+                        os.path.join(self.__adwin_processes_path, file_name)
+                    )
                 self.__adwin.Start_Process(int_adw_process_nr)
+                if (
+                    verify_process_status
+                    and self.__adwin.Process_Status(int_adw_process_nr) != 1
+                ):
+                    self.log.error(
+                        f"ADwin process slot {int_adw_process_nr} did not start."
+                    )
+                    return AdwinStatus.BASE_ERROR
+            except ADwinError as e:
+                self.log.error(
+                    f"Could not load or start ADwin process slot "
+                    f"{int_adw_process_nr}:\n\n {e}"
+                )
+                return AdwinStatus.BASE_ERROR
         # TODO: Implement checks
         return AdwinStatus.EXECUTED
 
-    def stop_adwin_processes(self, file_names: List[str], clear_processes: bool = False) -> AdwinStatus:
+    def stop_adwin_processes(
+        self,
+        file_names: List[str],
+        clear_processes: bool = False,
+        wait_timeout: float = 2.0,
+        verify_process_status: bool = True,
+    ) -> AdwinStatus:
         """Stops and clears all specified adwin processes
 
         Args:
             list_file_names (List[str]): List of file names
         """
         for file_name in file_names:
-            int_adw_process_nr = 10 if int(file_name[-1]) == 0 else int(file_name[-1])
-            self.__adwin.Stop_Process(int_adw_process_nr)
-            if clear_processes:
-                self.__adwin.Clear_Process(int_adw_process_nr)
-        # TODO: Implement checks
+            int_adw_process_nr = self._process_slot_from_filename(file_name)
+            try:
+                self.__adwin.Stop_Process(int_adw_process_nr)
+                if verify_process_status:
+                    deadline = time.monotonic() + max(float(wait_timeout), 0.0)
+                    status = self.__adwin.Process_Status(int_adw_process_nr)
+                    while status == -1 and time.monotonic() < deadline:
+                        time.sleep(0.02)
+                        status = self.__adwin.Process_Status(int_adw_process_nr)
+                    if status != 0:
+                        self.log.error(
+                            f"ADwin process slot {int_adw_process_nr} did not finish "
+                            f"stopping (Process_Status={status}); it was not cleared."
+                        )
+                        return AdwinStatus.BASE_ERROR
+                else:
+                    # Some installations cannot read Process_Status reliably.
+                    # Callers may use a fixed wait only for a process slot they
+                    # exclusively own, then let Clear_Process confirm that the
+                    # stop request has completed.
+                    time.sleep(max(float(wait_timeout), 0.0))
+                if clear_processes:
+                    self.__adwin.Clear_Process(int_adw_process_nr)
+            except ADwinError as e:
+                self.log.error(
+                    f"Could not stop or clear ADwin process slot "
+                    f"{int_adw_process_nr}:\n\n {e}"
+                )
+                return AdwinStatus.BASE_ERROR
         return AdwinStatus.EXECUTED
 
     def check_adw_process_status(
         self, adw_process_file_name: str
     ) -> AdwinProcessStatus:
         """Checks the state of an adwin process"""
-        adw_process_nr = (
-            10
-            if int(adw_process_file_name[-1]) == 0
-            else int(adw_process_file_name[-1])
-        )
-        adw_status = self.__adwin.Process_Status(adw_process_nr)
+        adw_process_nr = self._process_slot_from_filename(adw_process_file_name)
+        try:
+            adw_status = self.__adwin.Process_Status(adw_process_nr)
+        except ADwinError as e:
+            self.log.error(
+                f"Could not read ADwin process slot {adw_process_nr} status:\n\n {e}"
+            )
+            return AdwinProcessStatus.ERROR
 
         if adw_status == 1:
             return AdwinProcessStatus.RUNNING
         elif adw_status == 0:
             return AdwinProcessStatus.NOT_RUNNING
-        else:
-            return AdwinProcessStatus.ERROR
+        elif adw_status == -1:
+            # ADwin defines -1 as: Stop_Process was received, but the
+            # process is still waiting for its final event/Finish section.
+            return AdwinProcessStatus.STOPPING
+        return AdwinProcessStatus.ERROR
 
     def write_fpar(self, idx: int, value: float) -> AdwinStatus:
         """Set fpar
@@ -194,12 +270,34 @@ class AdwinBase(Base):
             AdwinStatus: Adwin error code
         """
         try:
-            self.__adwin.SetData_Float(pc_array, data_no, start_idx, count)
-        except ADwinError as e:
+            # ADwin wrapper 0.17.2 accepts a Python list, array.array, or a
+            # ctypes float array. A NumPy array is passed through unchanged by
+            # the wrapper and then rejected by ctypes. Normalize here because
+            # Qudi scanner modules naturally build their ramps with NumPy.
+            values = np.asarray(pc_array, dtype=np.float32).reshape(-1)
+            if count < 1 or values.size < count:
+                raise ValueError(
+                    f"SetData_Float requested {count} values but received "
+                    f"{values.size}."
+                )
+            self.__adwin.SetData_Float(values[:count].tolist(), data_no, start_idx, count)
+        except (ADwinError, TypeError, ValueError, ctypes.ArgumentError) as e:
             self.log.error(f"Could not set Data Float. Error:\n\n {e}")
             return AdwinStatus.BASE_ERROR
 
         return AdwinStatus.EXECUTED
+
+    def read_data_float(
+        self, data_no: int, start_idx: int, count: int
+    ) -> tuple[Union[np.ndarray, None], AdwinStatus]:
+        """Read 32-bit floating-point values from an ADwin DATA array."""
+        try:
+            values = self.__adwin.GetData_Float(data_no, start_idx, count)
+        except ADwinError as e:
+            self.log.error(f"Could not read DATA_{data_no}. Error:\n\n {e}")
+            return None, AdwinStatus.BASE_ERROR
+
+        return np.asarray(values, dtype=float), AdwinStatus.EXECUTED
 
     def read_par(self, idx: int) -> tuple[Union[float, None], AdwinStatus]:
         """Get Par
@@ -262,6 +360,11 @@ class AdwinDummy:
     @staticmethod
     def SetData_Float(pc_array, data_no, start_idx, count) -> None:
         """Simulates SetData_Float, doesn't do anything"""
+
+    @staticmethod
+    def GetData_Float(data_no, start_idx, count):
+        """Simulate a DATA array read with zero-valued samples."""
+        return np.zeros(count, dtype=float)
 
     @staticmethod
     def Process_Status(process_no: int) -> int:

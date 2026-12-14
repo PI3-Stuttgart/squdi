@@ -923,7 +923,6 @@ class PLEScannerLogic(ScanningProbeLogic):
             }
             fail, new_settings = self._scanner().configure_scan(settings)
 
-            print(fail)
             if fail:
                 self.module_state.unlock()
                 self.stop_scan()
@@ -936,16 +935,13 @@ class PLEScannerLogic(ScanningProbeLogic):
             # self.__scan_poll_interval = max(self._min_poll_interval,
             #                                 line_points / self._scan_frequency[scan_axes[0]])
             self.__scan_poll_timer.setInterval(int(round(self._scan_poll_interval)))  # * 1000)))
-            print("test_2")
             if (
                 self._scanner().start_scan() < 0
             ):  # TODO Current interface states that bool is returned from start_scan
                 self.module_state.unlock()
                 self.sigScanStateChanged.emit(False, None, self._curr_caller_id)
                 return -1
-            print("test_3")
             self.sigScanStateChanged.emit(True, self.scan_data, self._curr_caller_id)
-            print("test_3")
             self.__start_timer()
             return 0
 
@@ -1043,8 +1039,16 @@ class PLEScannerLogic(ScanningProbeLogic):
                 self.__scan_poll_timer.start()
             except TimeoutError:
                 self.log.exception("Timed out while waiting for scan data:")
-            except:
+            except Exception:
                 self.log.exception("An exception was raised while polling the scan:")
+            finally:
+                # The timer is single-shot. A transient communication error
+                # must not permanently strand the logic in the scanning state.
+                if (
+                    self.module_state() != "idle"
+                    and not self.__scan_poll_timer.isActive()
+                ):
+                    self.__scan_poll_timer.start()
             return
 
     def __start_timer(self):
