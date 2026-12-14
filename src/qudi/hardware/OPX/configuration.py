@@ -110,7 +110,7 @@ config = {
                 10: {},  # Laser 620 pi AOM TTL
             },
             "analog_inputs": {
-                1: {"offset": 0, "gain_db": -3},  # SPCM 1 (APD 1): measured +630 mV pulses into 50 ohm
+                1: {"offset": 0, "gain_db": -3},  # SPCM 1 (APD 1), external 10 dB attenuator
                 2: {"offset": 0, "gain_db": -3},  # SPCM 2
             },
         }

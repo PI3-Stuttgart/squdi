@@ -92,9 +92,12 @@ def _fit_arrival_centers(records, edges, spacing, delay, detector_offsets, first
                 counts += np.histogram(t, fine_edges)[0]
     if first_guess is None:
         smoothed = gaussian_filter1d(counts, max(.3/fit_bin, .5))
-        peaks, _ = find_peaks(smoothed, prominence=max(1., .1*smoothed.max()),
+        inside = (x >= search_range[0]) & (x <= search_range[1])
+        if not inside.any():
+            raise ValueError('Peak search window contains no recorded arrival bins.')
+        peaks, _ = find_peaks(smoothed, prominence=max(1., .1*smoothed[inside].max()),
                               distance=max(1, int(min(spacing, delay)/3/fit_bin)))
-        peaks = peaks[(x[peaks] >= search_range[0]) & (x[peaks] <= search_range[1])]
+        peaks = peaks[inside[peaks]]
         if not len(peaks):
             raise ValueError('No laser core found. Set FIRST_SHORT_PEAK_NS explicitly.')
         first_guess = x[peaks[0]]
