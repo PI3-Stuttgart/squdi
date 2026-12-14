@@ -1,0 +1,3 @@
+Error: No: 11 ) missing line:                 If ((pid_average_samples < 1) OR (pid_average_samples > 64) OR (pid_settle_samples < 0) OR (pid_settle_samples > 64)) Then file: C:\Users\yy3\Documents\GitHub\squdi\src\qudi\hardware\jaeger_computer_technik\processes\fabry_perot_scan.BAS line no.: 395 
+Compilation aborted !
+1 error(s), 0 warning(s)

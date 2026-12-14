@@ -713,6 +713,14 @@ class OptimizerScanSequence:
         # if remove_1d_in_2d:
         #     out_seqs = remove_1d_in_2d_axes_dupl(out_seqs)
 
-        out_seqs = ["a"]
+        # A one-dimensional PLE scanner still needs the standard optimizer
+        # representation: a list of scan steps, where each step is a tuple.
+        # The previous hard-coded string "a" only worked accidentally for
+        # scanners whose sole axis was literally named "a" and breaks custom
+        # axes such as the fiber stretcher's "voltage" axis.
+        if len(self._avail_axes) == 1:
+            out_seqs = [[(self._avail_axes[0],)]]
+        else:
+            out_seqs = []
 
         return out_seqs
