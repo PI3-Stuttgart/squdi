@@ -1,0 +1,22 @@
+{
+  "collection_windows_ns": {
+    "early": [
+      179.5,
+      205.0
+    ],
+    "late": [
+      623.75,
+      649.0
+    ]
+  },
+  "initial_csr_max": 2,
+  "final_csr_min": 1,
+  "ssr_bright_threshold": 2,
+  "require_exactly_one_click": true,
+  "photon_threshold": 0,
+  "sweep_range": [
+    0,
+    100
+  ],
+  "drop_sweeps": []
+}

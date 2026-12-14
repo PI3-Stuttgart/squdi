@@ -35,6 +35,7 @@ from qudi.core.module import Base
 
 from qudi.util.helpers import natural_sort, in_range
 from qudi.hardware.jaeger_computer_technik.helpers_adwin import (
+    SCAN_CLOCK_PAR,
     sanitize_device_name,
     normalize_channel_name,
 )
@@ -349,7 +350,13 @@ class Adwin_IO(
         pass
 
     def set_digi_out(self, port: int, active: bool):
-
+        if not 0 <= port <= 7:
+            raise ValueError("ADwin digital outputs are DIO 0–7.")
+        clock, status = self.read_par(SCAN_CLOCK_PAR)
+        if status != AdwinStatus.EXECUTED:
+            raise RuntimeError("Could not check the ADwin scan clock reservation.")
+        if port + 1 == clock:
+            raise ValueError(f"ADwin DIO {port} is reserved for the scan clock.")
         if self.available_ports()["digital"][port]["IO"] == "out":
             par_idx = 8 if port == 0 else port
 
@@ -410,20 +417,19 @@ class AdwinTrigger(AdwinBase, Base):
 
     @digi_out_port.setter
     def digi_out_port(self, port: int):
-        if 0 < port <= 16:
-            self.write_par(33, port)
-        else:
-            self.log.warning("Wrong port number given")
+        if not 0 <= port <= 7:
+            raise ValueError("ADwin trigger outputs are DIO 0–7.")
+        if self.write_par(33, port) != AdwinStatus.EXECUTED:
+            raise RuntimeError(f"Could not configure the ADwin trigger on DIO {port}.")
 
     def start(self):
-        if self.digi_out_port == 0:
-            self.log.warning("Digi out port number not given")
+        port, port_status = self.digi_out_port
+        clock, clock_status = self.read_par(SCAN_CLOCK_PAR)
+        if (port_status != AdwinStatus.EXECUTED or clock_status != AdwinStatus.EXECUTED
+                or not 0 <= port <= 7 or port + 1 == clock):
+            self.log.warning("ADwin trigger requires a configured DIO 0–7 other than the scan clock.")
             return -1
-        try:
-            self.write_par(30, 1)
-            return 0
-        except:
-            return -1
+        return 0 if self.write_par(30, 1) == AdwinStatus.EXECUTED else -1
 
     def stop(self):
         try:

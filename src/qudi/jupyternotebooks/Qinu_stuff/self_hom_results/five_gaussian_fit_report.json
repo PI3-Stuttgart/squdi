@@ -1,0 +1,28 @@
+{
+  "success": true,
+  "deviance": 77342.33672479556,
+  "dof": 336,
+  "approximate_gof_pvalue": 0.0,
+  "at_bounds": false,
+  "total_gaussian_area": 511134.06431549863,
+  "origin_ns": 381.40952400048747,
+  "background_per_ns": 6707.800208969759,
+  "shared_width": true,
+  "fit_range_ns": [
+    373.75,
+    543.75
+  ],
+  "include_decay": true,
+  "gaussian_fwhm_ns": 1.1,
+  "shared_decay_fractions": true,
+  "decay_lifetime_ns": 7.036560779229581,
+  "geometry_check": {
+    "success": true,
+    "deviance": 77342.33672479556,
+    "dof": 336,
+    "approximate_gof_pvalue": 0.0,
+    "at_bounds": false,
+    "origin_ns": 381.40952400048747,
+    "decay_lifetime_ns": 7.036560779229581
+  }
+}

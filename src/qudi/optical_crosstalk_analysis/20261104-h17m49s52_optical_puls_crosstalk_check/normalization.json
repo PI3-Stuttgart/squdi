@@ -1,0 +1,19 @@
+{
+  "data_dir": "F:\\Data\\NuclearOps\\Qinu\\optical_puls_crosstalk_check\\20261104-h17m49s52_optical_puls_crosstalk_check",
+  "source": "raw",
+  "states": [
+    "e1",
+    "e2"
+  ],
+  "histogram_range_ns": [
+    0.0,
+    100.0
+  ],
+  "bin_width_ns": 1.0,
+  "normalization_shots": 1000000,
+  "usable_shots": {
+    "e1": 1000000,
+    "e2": 1000000
+  },
+  "difference": "e1 - e2"
+}

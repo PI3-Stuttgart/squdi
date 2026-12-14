@@ -395,7 +395,7 @@
        </property>
        <property name="maximumSize">
         <size>
-         <width>185</width>
+         <width>350</width>
          <height>16777215</height>
         </size>
        </property>
@@ -460,7 +460,7 @@
           </item>
          </layout>
         </item>
-        <item row="3" column="0">
+        <item row="4" column="0">
          <layout class="QFormLayout" name="formLayout_15">
           <item row="0" column="0">
            <widget class="QPushButton" name="toggleHistPushButton">
@@ -503,6 +503,24 @@
               <horstretch>0</horstretch>
               <verstretch>0</verstretch>
              </sizepolicy>
+            </property>
+           </widget>
+          </item>
+         </layout>
+        </item>
+        <item row="3" column="0">
+         <layout class="QVBoxLayout" name="histTriggerLayout">
+          <item>
+           <widget class="QLabel" name="histTriggerLabel">
+            <property name="text">
+             <string>Histogram start trigger</string>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QComboBox" name="histTriggerComboBox">
+            <property name="toolTip">
+             <string>Select the histogram reference input. Changing it restarts an active histogram.</string>
             </property>
            </widget>
           </item>

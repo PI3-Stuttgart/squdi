@@ -21,7 +21,8 @@
 
 Dim pulse_length as Long
 Init:
-  Conf_DIO(1111b)
+  Conf_DIO(0001b)
+  PAR_33 = -1
   pulse_length = 10000
   
   FPAR_30 = 1000
@@ -31,13 +32,15 @@ Event:
   ' Check if defined number of pulses is not yet reached
   If (PAR_32 <= PAR_31)  Then
     ' Check if process is aborted or not
-    If (PAR_30 = 1) Then
-      ' set didital output pulse
-      Digout(PAR_33, 1)
-      CPU_Sleep(pulse_length)
-      Digout(PAR_33, 0)
-      ' count pulses
-      PAR_32 = FPAR_32 + 1
+    If ((PAR_30 = 1) And ((PAR_33 + 1) <> PAR_25)) Then
+      If ((PAR_33 >= 0) And (PAR_33 <= 7)) Then
+        ' Set digital output pulse.
+        Digout(PAR_33, 1)
+        CPU_Sleep(pulse_length)
+        Digout(PAR_33, 0)
+        ' Count pulses.
+        PAR_32 = FPAR_32 + 1
+      EndIf
     EndIf
   Else
     PAR_30 = 0

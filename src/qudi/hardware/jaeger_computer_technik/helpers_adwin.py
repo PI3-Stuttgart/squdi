@@ -35,6 +35,23 @@ __all__ = [
 from typing import List, Tuple
 
 
+# ADbasic processes share the ADwin Par registers. PAR_25 stores DIO + 1
+# so the power-on value of zero means that no scan clock has been assigned.
+SCAN_CLOCK_PAR = 25
+DIGITAL_INPUTS_PAR = 26
+
+
+def scan_clock_port(clock_config) -> int:
+    """Return the physical DIO configured for the ADwin galvo clock."""
+    terminals = [
+        name for name, purpose in clock_config.items()
+        if purpose == "scan_clock_physical_output"
+    ]
+    if len(terminals) != 1 or terminals[0] not in {f"do{port}" for port in range(8)}:
+        raise ValueError("Configure exactly one ADwin scan clock output in do0 through do7.")
+    return int(terminals[0][2:])
+
+
 def sanitize_device_name(device_name: str) -> str:
     """Performs case-insensitive comparison of connected device names reported by nidaqmx.system
     with given name and returns match.

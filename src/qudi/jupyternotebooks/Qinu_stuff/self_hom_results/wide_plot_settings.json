@@ -1,0 +1,10 @@
+{
+  "periods_ns": {
+    "matched": 940.044,
+    "reference": 972.045
+  },
+  "group_halfwidth_ns": 180.0,
+  "central_bin_ns": 8.0,
+  "groups": 5,
+  "normalization": "each condition: mean noncentral group area"
+}

@@ -29,7 +29,7 @@ importlib.reload(OPX_utils)
 u = unit(coerce_to_integer=True)
 seq_name = os.path.basename(__file__).split(".")[0]
 nuclear: NuclearOPs = sch.create_nuclear(__file__)
-with open(os.path.abspath(__file__).split(".")[0] + ".py", "r") as f:
+with open(os.path.abspath(__file__).split(".")[0] + ".py", "r", encoding="utf-8") as f:
     meas_code = f.read()
 
 
@@ -49,6 +49,7 @@ def ret_ret_mcas(pdc):
         # SSR_state = current_iterator_df["SSR_state"].unique()[0]
         with qua.program() as myprog:
             ou.init_program()
+            sna.setup_laser_powers(mcas)
             with infinite_loop_(), for_each_(ou.i_1, values=qua_array_1):
                 with for_each_(ou.i_2, qua_array_2):
                     _, mw_freq_qua = ou._get_value_from_key("MW_f")
@@ -74,7 +75,6 @@ def ret_ret_mcas(pdc):
                 # ou.pause(int(10e12))
 
         mcas.program = myprog
-        # mcas.qm.set_digital_delay("NV", "switch", (113 + 21 + 1_015) * u.ns)
         # mcas.qm.set_digital_buffer("NV", "switch", (27) * u.ns)
         return mcas
 
@@ -82,7 +82,7 @@ def ret_ret_mcas(pdc):
 
 
 def settings(pdc={}):
-    ana_seq = [["init", "<", 1, 1, 0, 1], ["result", ">", 1, 1, 0, 1], ["init", ">", 8, 1, 0, 1]]
+    ana_seq = [["init", "<", nuclear.setup_parameters.ssr.init_threshold, 1, 0, 1], ["result", ">", 1, 1, 0, 1], ["init", ">", nuclear.setup_parameters.csr.csr_threshold, 1, 0, 1]]
     # ana_seq = [["init", "<", 1, 1, 0, 1], ["result", ">", 1, 1, 0, 1], ["init", ">", 5, 1, 0, 1]]
     # ana_seq = [["result", ">", 1, 1, 0, 1]]
     # [["init", "<", 1, 1, 0, 1], ["result", ">", 3, 1, 0, 1], ["init", ">", 20, 1, 0, 1]]
@@ -103,23 +103,6 @@ def settings(pdc={}):
     )
 
     # nuclear.x_axis_title = "Freq [MHz]"
-    # nuclear.analyze_type = 'consecutive'
-    nuclear.analyze_type = "average"  # experimental feature for the fast
-    nuclear.save_smartly = False  ## Doesnt save 0 in the trace only.
-    nuclear.no_trace = False  ##Doesnt save the trace
-
-    # PLE refocus
-    nuclear.do_ple_refocus_A1 = True
-    nuclear.lock_laser_to_wavemeter = True
-    nuclear.ple_refocus_interval = 2 * 60
-
-    # Confocal refocus
-    nuclear.do_confocal_refocus_red = False
-    nuclear.do_confocal_refocus_green = False
-    nuclear.confocal_refocus_interval = 1 * 60
-
-    nuclear.queue.gated_counter.trace.consecutive_valid_result_numbers = [0]
-    nuclear.queue.gated_counter.trace.average_results = False
 
     f_vec_array = np.arange(start=150 * u.MHz, stop=300 * u.MHz, step=1 * u.MHz)
     # MW_power_array = np.array([1.0, 0.7, 0.5, 0.2, 0.1])
@@ -160,6 +143,7 @@ def settings(pdc={}):
 def run_fun(abort, **kwargs):
     print(1, "Nuclear started!!!")
     nuclear.queue = kwargs["queue"]
+    nuclear.capture_setup_parameters()
     nuclear.queue.gated_counter.readout_duration = 1 * 1e6
     nuclear.hashed = False
     nuclear.debug_mode = False

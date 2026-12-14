@@ -1,0 +1,18 @@
+{
+  "data_dir": "F:\\Data\\NuclearOps\\Qinu\\ssr_calibration\\20261103-h16m34s42_ssr_calibration",
+  "sweep_range": null,
+  "dropped_sweeps": [],
+  "initial_check_enabled": true,
+  "final_csr_enabled": true,
+  "initial_threshold": 1,
+  "csr_threshold": 5,
+  "ssr_thresholds": {
+    "e1": 1,
+    "e2": 1
+  },
+  "ssr_margins": {
+    "e1": 0,
+    "e2": 0
+  },
+  "thresholds_by_time_ns": {}
+}

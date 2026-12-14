@@ -1,0 +1,19 @@
+{
+  "value": 0.6052631578947368,
+  "ci95_low": 0.26546250627781764,
+  "ci95_high": 0.7982823486259474,
+  "overlap_pairs": 15,
+  "control_pairs": 38,
+  "gate_pair_ratio": 1.0,
+  "background_subtracted": false,
+  "status": "provisional_raw_path_contrast",
+  "intrinsic_indistinguishability": null,
+  "definition": "1 - C_middle-middle / (gate_pair_ratio * C_early-late)",
+  "assumptions": [
+    "one photon per excitation apart from uncorrected noise",
+    "equal short/long-arm gated fluorescence fractions unless calibrated",
+    "same pulse pair for numerator and control",
+    "interferometer phase / photon-number coherence not independently calibrated"
+  ],
+  "calibration_status": "unvalidated: raw contrast only"
+}

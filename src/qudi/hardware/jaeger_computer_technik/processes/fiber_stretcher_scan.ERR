@@ -1,0 +1,47 @@
+Error: No: 43 The file could not be found. line: #Include ADwinGoldII.inc file: fiber_stretcher_scan.BAS line no.: 1 
+Error: No: 8 Syntax error. Please check your spelling. line:   DAC(PAR_45, output_voltage_to_bits(0.0)) file: fiber_stretcher_scan.BAS line no.: 279 
+Error: No: 8 Syntax error. Please check your spelling. line:       Cnt_Enable(PAR_55 - apd_counter_bit) file: fiber_stretcher_scan.BAS line no.: 291 
+Error: No: 8 Syntax error. Please check your spelling. line:       Cnt_SE_Diff(0) file: fiber_stretcher_scan.BAS line no.: 292 
+Error: No: 8 Syntax error. Please check your spelling. line:       Cnt_Mode(PAR_54, 0) file: fiber_stretcher_scan.BAS line no.: 293 
+Error: No: 8 Syntax error. Please check your spelling. line:       Cnt_Clear(apd_counter_bit) file: fiber_stretcher_scan.BAS line no.: 294 
+Error: No: 8 Syntax error. Please check your spelling. line:       Cnt_Enable(PAR_55) file: fiber_stretcher_scan.BAS line no.: 295 
+Error: No: 10 Variable is not defined or a hexadecimal value must begin with a numeral. Please prefix a 0 to the hexadecimal value. line:       apd_counter_value = Cnt_Read(PAR_54) file: fiber_stretcher_scan.BAS line no.: 296 
+Error: No: 10 Variable is not defined or a hexadecimal value must begin with a numeral. Please prefix a 0 to the hexadecimal value. line:       apd_counter_value = Cnt_Read(PAR_54) file: fiber_stretcher_scan.BAS line no.: 302 
+Error: No: 10 Variable is not defined or a hexadecimal value must begin with a numeral. Please prefix a 0 to the hexadecimal value. line:     PAR_56 = Cnt_Get_Status(PAR_54) file: fiber_stretcher_scan.BAS line no.: 308 
+Error: No: 67 A parameter is invalid. line:     feedback_input = adc_bits_to_voltage(ADC(PAR_46)) file: fiber_stretcher_scan.BAS line no.: 117 
+Error: No: 10 Variable is not defined or a hexadecimal value must begin with a numeral. Please prefix a 0 to the hexadecimal value. line:   adc_bits_to_voltage = (input_bits - 32768) * FPAR_43 / 32768 file: fiber_stretcher_scan.BAS line no.: 110 
+Error: No: 8 Syntax error. Please check your spelling. line:     DAC(PAR_45, output_voltage_to_bits(0.0)) file: fiber_stretcher_scan.BAS line no.: 336 
+Error: No: 8 Syntax error. Please check your spelling. line:           DAC(PAR_45, output_voltage_to_bits(0.0)) file: fiber_stretcher_scan.BAS line no.: 360 
+Error: No: 8 Syntax error. Please check your spelling. line:             DAC(PAR_45, output_voltage_to_bits(0.0)) file: fiber_stretcher_scan.BAS line no.: 367 
+Error: No: 67 A parameter is invalid. line:     feedback_input = adc_bits_to_voltage(ADC(PAR_46)) file: fiber_stretcher_scan.BAS line no.: 117 
+Error: No: 10 Variable is not defined or a hexadecimal value must begin with a numeral. Please prefix a 0 to the hexadecimal value. line:   adc_bits_to_voltage = (input_bits - 32768) * FPAR_43 / 32768 file: fiber_stretcher_scan.BAS line no.: 110 
+Error: No: 8 Syntax error. Please check your spelling. line:                 DAC(PAR_45, output_voltage_to_bits(target_voltage)) file: fiber_stretcher_scan.BAS line no.: 448 
+Error: No: 8 Syntax error. Please check your spelling. line:               DAC(PAR_45, output_voltage_to_bits(pid_bias)) file: fiber_stretcher_scan.BAS line no.: 461 
+Error: No: 67 A parameter is invalid. line:                   FPAR_42 = adc_bits_to_voltage(ADC(PAR_46)) file: fiber_stretcher_scan.BAS line no.: 517 
+Error: No: 10 Variable is not defined or a hexadecimal value must begin with a numeral. Please prefix a 0 to the hexadecimal value. line:   adc_bits_to_voltage = (input_bits - 32768) * FPAR_43 / 32768 file: fiber_stretcher_scan.BAS line no.: 110 
+Error: No: 67 A parameter is invalid. line:                     FPAR_42 = adc_bits_to_voltage(ADC(PAR_46)) file: fiber_stretcher_scan.BAS line no.: 524 
+Error: No: 10 Variable is not defined or a hexadecimal value must begin with a numeral. Please prefix a 0 to the hexadecimal value. line:   adc_bits_to_voltage = (input_bits - 32768) * FPAR_43 / 32768 file: fiber_stretcher_scan.BAS line no.: 110 
+Error: No: 8 Syntax error. Please check your spelling. line:                       DAC(PAR_45, output_voltage_to_bits(previous_voltage)) file: fiber_stretcher_scan.BAS line no.: 556 
+Error: No: 8 Syntax error. Please check your spelling. line:                 DAC(PAR_45, output_voltage_to_bits(previous_voltage)) file: fiber_stretcher_scan.BAS line no.: 578 
+Error: No: 67 A parameter is invalid. line:     feedback_input = adc_bits_to_voltage(ADC(PAR_46)) file: fiber_stretcher_scan.BAS line no.: 117 
+Error: No: 10 Variable is not defined or a hexadecimal value must begin with a numeral. Please prefix a 0 to the hexadecimal value. line:   adc_bits_to_voltage = (input_bits - 32768) * FPAR_43 / 32768 file: fiber_stretcher_scan.BAS line no.: 110 
+Error: No: 8 Syntax error. Please check your spelling. line:                     DAC(PAR_45, output_voltage_to_bits(target_voltage)) file: fiber_stretcher_scan.BAS line no.: 589 
+Error: No: 8 Syntax error. Please check your spelling. line:                     DAC(PAR_45, output_voltage_to_bits(target_voltage)) file: fiber_stretcher_scan.BAS line no.: 643 
+Error: No: 67 A parameter is invalid. line:     feedback_input = adc_bits_to_voltage(ADC(PAR_46)) file: fiber_stretcher_scan.BAS line no.: 117 
+Error: No: 10 Variable is not defined or a hexadecimal value must begin with a numeral. Please prefix a 0 to the hexadecimal value. line:   adc_bits_to_voltage = (input_bits - 32768) * FPAR_43 / 32768 file: fiber_stretcher_scan.BAS line no.: 110 
+Error: No: 8 Syntax error. Please check your spelling. line:                   DAC(PAR_45, output_voltage_to_bits(target_voltage)) file: fiber_stretcher_scan.BAS line no.: 716 
+Error: No: 67 A parameter is invalid. line:     feedback_input = adc_bits_to_voltage(ADC(PAR_46)) file: fiber_stretcher_scan.BAS line no.: 117 
+Error: No: 10 Variable is not defined or a hexadecimal value must begin with a numeral. Please prefix a 0 to the hexadecimal value. line:   adc_bits_to_voltage = (input_bits - 32768) * FPAR_43 / 32768 file: fiber_stretcher_scan.BAS line no.: 110 
+Error: No: 8 Syntax error. Please check your spelling. line:                   DAC(PAR_45, output_voltage_to_bits(target_voltage)) file: fiber_stretcher_scan.BAS line no.: 767 
+Error: No: 67 A parameter is invalid. line:     feedback_input = adc_bits_to_voltage(ADC(PAR_46)) file: fiber_stretcher_scan.BAS line no.: 117 
+Error: No: 10 Variable is not defined or a hexadecimal value must begin with a numeral. Please prefix a 0 to the hexadecimal value. line:   adc_bits_to_voltage = (input_bits - 32768) * FPAR_43 / 32768 file: fiber_stretcher_scan.BAS line no.: 110 
+Error: No: 8 Syntax error. Please check your spelling. line:                       DAC(PAR_45, output_voltage_to_bits(target_voltage)) file: fiber_stretcher_scan.BAS line no.: 823 
+Error: No: 8 Syntax error. Please check your spelling. line:                     DAC(PAR_45, output_voltage_to_bits(previous_voltage)) file: fiber_stretcher_scan.BAS line no.: 843 
+Error: No: 67 A parameter is invalid. line:     feedback_input = adc_bits_to_voltage(ADC(PAR_46)) file: fiber_stretcher_scan.BAS line no.: 117 
+Error: No: 10 Variable is not defined or a hexadecimal value must begin with a numeral. Please prefix a 0 to the hexadecimal value. line:   adc_bits_to_voltage = (input_bits - 32768) * FPAR_43 / 32768 file: fiber_stretcher_scan.BAS line no.: 110 
+Error: No: 8 Syntax error. Please check your spelling. line:                       DAC(PAR_45, output_voltage_to_bits(target_voltage)) file: fiber_stretcher_scan.BAS line no.: 850 
+Error: No: 67 A parameter is invalid. line:     feedback_input = adc_bits_to_voltage(ADC(PAR_46)) file: fiber_stretcher_scan.BAS line no.: 117 
+Error: No: 10 Variable is not defined or a hexadecimal value must begin with a numeral. Please prefix a 0 to the hexadecimal value. line:   adc_bits_to_voltage = (input_bits - 32768) * FPAR_43 / 32768 file: fiber_stretcher_scan.BAS line no.: 110 
+Error: No: 8 Syntax error. Please check your spelling. line:   DAC(PAR_45, output_voltage_to_bits(0.0)) file: fiber_stretcher_scan.BAS line no.: 873 
+Compilation aborted !
+45 error(s), 0 warning(s)

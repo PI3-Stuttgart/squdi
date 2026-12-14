@@ -1,0 +1,3 @@
+file,condition,spacing_ns,shots,first_short_peak_ns,inner_pairs,outer_first,outer_second
+56.npz,matched,56.0,10000,342,63,1116,1098
+88.npz,reference,88.0,10000,342,64,1094,1088

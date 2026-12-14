@@ -1,0 +1,18 @@
+{
+  "value": 0.2733333333333333,
+  "ci95_low": 0.06380232713566292,
+  "ci95_high": 0.4374812879477419,
+  "overlap_pairs": 109,
+  "control_pairs": 150,
+  "gate_pair_ratio": 1.0,
+  "background_subtracted": false,
+  "status": "provisional_raw_path_contrast",
+  "intrinsic_indistinguishability": null,
+  "definition": "V_raw = 1 - C_MM / (kappa * C_EL)",
+  "halfwidth_ns": null,
+  "early_a_late_b": 66,
+  "late_a_early_b": 84,
+  "normalization": "Same matched attempts; common exposure cancels. No independent side-peak rescaling.",
+  "assumptions": "Equal relative gated path acceptance assumed for kappa=1. Static arm-loss product cancels.",
+  "uncertainty_note": "95% conditional Poisson counting interval; excludes acceptance, background, multiphoton and coherence systematics."
+}

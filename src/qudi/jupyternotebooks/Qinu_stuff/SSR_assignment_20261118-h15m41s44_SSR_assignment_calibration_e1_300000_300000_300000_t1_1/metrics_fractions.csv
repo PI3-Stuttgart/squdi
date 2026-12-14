@@ -1,0 +1,4 @@
+protocol,e1_correct_selected,e2_correct_selected,balanced_correct_selected,e1_conditional_fidelity,e2_conditional_fidelity,e1_success,e2_success,balanced_success,balanced_success_raw,e1_label_reliability,e2_label_reliability,conclusive_accuracy_equal_raw_priors
+Single binary,0.798,0.962,0.88,0.798,0.962,1.0,1.0,1.0,1.0,0.9545454545454545,0.8264604810996564,0.88
+Pair priority,0.7935,0.7922,0.79285,0.8319063428271886,0.9480612733365247,0.9538333333333333,0.8356,0.8947166666666666,0.8947166666666666,0.9481419524435416,0.8316769316909295,0.8861464523219642
+Pair binary,0.7935,0.9566,0.87505,0.7935,0.9566,1.0,1.0,1.0,1.0,0.9481419524435416,0.8224572263777835,0.87505

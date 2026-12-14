@@ -1,0 +1,25 @@
+{
+  "attempts": 10000000,
+  "tags": 30500000,
+  "seconds": 3.0139385000802577,
+  "candidates": 3122,
+  "exact_offline_agreement": true,
+  "report": {
+    "value": 1.0,
+    "ci95_low": -37.999999999999964,
+    "ci95_high": 1.0,
+    "overlap_pairs": 0,
+    "control_pairs": 1,
+    "gate_pair_ratio": 1.0,
+    "background_subtracted": false,
+    "status": "provisional_raw_path_contrast",
+    "intrinsic_indistinguishability": null,
+    "definition": "V_raw = 1 - C_MM / (kappa * C_EL)",
+    "halfwidth_ns": 5.0,
+    "early_a_late_b": 0,
+    "late_a_early_b": 1,
+    "normalization": "Same matched attempts; common exposure cancels. No independent side-peak rescaling.",
+    "assumptions": "Equal relative gated path acceptance assumed for kappa=1. Static arm-loss product cancels.",
+    "uncertainty_note": "95% conditional Poisson counting interval; excludes acceptance, background, multiphoton and coherence systematics."
+  }
+}

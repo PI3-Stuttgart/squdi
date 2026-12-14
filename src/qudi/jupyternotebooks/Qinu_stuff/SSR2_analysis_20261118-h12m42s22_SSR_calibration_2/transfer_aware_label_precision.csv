@@ -1,0 +1,5 @@
+method,assigned_label,equal_prior_label_precision_pct
+Simple thresholds,e1,85.15091339756381
+Simple thresholds,e2,99.25120235405117
+Joint counts + rejection,e1,85.19478178933153
+Joint counts + rejection,e2,99.72352061004132

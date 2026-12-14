@@ -1,4 +1,5 @@
 import importlib
+import os
 from collections import OrderedDict
 
 import numpy as np
@@ -8,7 +9,7 @@ from qm.qua import declare, for_each_, infinite_loop_
 import qudi.hardware.OPX.program_container as pc
 import qudi.UserScripts.helpers.shared as ush
 import qudi.UserScripts.helpers.snippets_awg_OPX as sna
-import qudi.UserScripts.Qinu.common as qinu_common
+import qudi.UserScripts.helpers.sequence_creation_helpers as sch
 from qudi.hardware.OPX import OPX_utils
 from qudi.logic.nuclear_ops_opx_utils import NuclearOpsOPXUtils
 from qudi.logic.NuclearOPs import NuclearOPs
@@ -17,14 +18,16 @@ from qudi.UserScripts.helpers import shared
 
 importlib.reload(shared)
 importlib.reload(ush)
-importlib.reload(qinu_common)
+importlib.reload(sch)
 importlib.reload(sna)
 importlib.reload(pc)
 importlib.reload(OPX_utils)
 
 
-nuclear: NuclearOPs
-nuclear, meas_code, seq_name = qinu_common.create_experiment(__file__)
+seq_name = os.path.splitext(os.path.basename(__file__))[0]
+nuclear: NuclearOPs = sch.create_nuclear(__file__)
+with open(__file__, "r", encoding="utf-8") as f:
+    meas_code = f.read()
 
 SMIQ_POWER_DBM = -45.0
 
@@ -42,12 +45,10 @@ def ret_ret_mcas(pdc):
 
         with qua.program() as myprog:
             ou.init_program()
+            sna.setup_laser_powers(mcas)
             ou.i_1 = declare(int)
             ou.i_2 = declare(int)
 
-            ou.set_laser_power("Laser_620_det", sna.GENERAL_POWER_A1)
-            ou.set_laser_power("Laser_620", sna.GENERAL_POWER_B2)
-            ou.set_laser_power("Laser_520", sna.CRC_PARAMS.laser_power_repump)
             ou.pause(10_000)
 
             with infinite_loop_(), for_each_(ou.i_1, qua_array_1):
@@ -76,20 +77,17 @@ def ret_ret_mcas(pdc):
 def settings(pdc=None):
     pdc = {} if pdc is None else pdc
     ana_seq = [
-        qinu_common.init("<", threshold=1),
-        qinu_common.result(">", threshold=1),
-        qinu_common.init(">", threshold=10),
+        ["init", "<", nuclear.setup_parameters.ssr.init_threshold, 1, 0, 1],
+        ["result", ">", 1, 1, 0, 1],
+        ["init", ">", nuclear.setup_parameters.csr.csr_threshold, 1, 0, 1],
     ]
 
-    qinu_common.configure_experiment(
+    sch.settings(
         nuclear=nuclear,
         ret_mcas=ret_ret_mcas(pdc),
         analyze_sequence=ana_seq,
         meas_code=meas_code,
         pdc=pdc,
-        ple_refocus=True,
-        lock_laser_to_wavemeter=True,
-        ple_refocus_interval=2 * 60,
     )
 
     nuclear.x_axis_title = "SMIQ freq [Hz]"
@@ -141,6 +139,7 @@ def start_smiq_cw() -> None:
 def run_fun(abort, **kwargs):
     print(1, "Nuclear started!!!")
     nuclear.queue = kwargs["queue"]
+    nuclear.capture_setup_parameters()
     nuclear.queue.gated_counter.readout_duration = 1 * 1e6
     nuclear.hashed = False
     nuclear.debug_mode = False

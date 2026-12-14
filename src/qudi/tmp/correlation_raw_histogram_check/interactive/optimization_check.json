@@ -1,0 +1,105 @@
+{
+  "success": true,
+  "windows": {
+    "early": [
+      178.593,
+      210.0
+    ],
+    "late": [
+      622.55,
+      654.0
+    ]
+  },
+  "settings": {
+    "initial_max": 5.0,
+    "ssr_threshold": 0.0,
+    "final_min": 0.0,
+    "photon_threshold": 0.0,
+    "exactly_one": true
+  },
+  "training": {
+    "events": 14826,
+    "correct": 14460,
+    "fidelity": 0.9753136382031566,
+    "lower": 0.9726901253261585,
+    "counts": [
+      [
+        231,
+        6860
+      ],
+      [
+        7600,
+        135
+      ]
+    ]
+  },
+  "validation": {
+    "events": 3947,
+    "correct": 3645,
+    "fidelity": 0.9234861920445908,
+    "lower": 0.9147754713753717,
+    "counts": [
+      [
+        264,
+        1967
+      ],
+      [
+        1678,
+        38
+      ]
+    ]
+  },
+  "full": {
+    "events": 18773,
+    "correct": 18105,
+    "fidelity": 0.964416981835615,
+    "lower": 0.9616706031898242,
+    "counts": [
+      [
+        495,
+        8827
+      ],
+      [
+        9278,
+        173
+      ]
+    ],
+    "rate_hz": 0.5959697107831026
+  },
+  "target_fidelity": 0.95,
+  "evaluations": 1341,
+  "elapsed_s": 3.0021019999403507,
+  "training_sweeps": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19,
+    20,
+    21,
+    22
+  ],
+  "validation_sweeps": [
+    23,
+    24,
+    25,
+    26,
+    27,
+    28
+  ]
+}

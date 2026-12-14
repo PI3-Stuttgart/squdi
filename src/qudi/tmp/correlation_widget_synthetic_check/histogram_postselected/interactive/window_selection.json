@@ -1,0 +1,84 @@
+{
+  "normalization": "total_counts",
+  "collection_windows_ns": {
+    "early": [
+      181.0,
+      198.0
+    ],
+    "late": [
+      623.75,
+      649.0
+    ]
+  },
+  "count_settings": {
+    "initial_max": 2.0,
+    "ssr_threshold": 4.0,
+    "final_min": 10.0,
+    "photon_threshold": 0.0,
+    "exactly_one": true
+  },
+  "threshold_bounds": {
+    "initial_max": [
+      1.0,
+      5.0
+    ],
+    "ssr_threshold": [
+      0.0,
+      12.0
+    ],
+    "final_min": [
+      0.0,
+      30.0
+    ],
+    "photon_threshold": [
+      0.0,
+      2.0
+    ]
+  },
+  "detection_window_bounds_ns": {
+    "early": [
+      166.49209555606492,
+      210.0
+    ],
+    "late": [
+      610.7427616208959,
+      654.0
+    ]
+  },
+  "detection_window_bounds_relative_ns": {
+    "early": [
+      -10.0,
+      33.507904443935075
+    ],
+    "late": [
+      -10.0,
+      33.25723837910414
+    ]
+  },
+  "gaussian_centers_ns": {
+    "early": 176.49209555606492,
+    "late": 620.7427616208959
+  },
+  "collection_windows_relative_ns": {
+    "early": [
+      4.507904443935075,
+      21.507904443935075
+    ],
+    "late": [
+      3.0072383791041375,
+      28.257238379104137
+    ]
+  },
+  "zoom_views_ns": {
+    "early": [
+      166.49209555606492,
+      210
+    ],
+    "late": [
+      610.7427616208959,
+      654
+    ]
+  },
+  "sources": [],
+  "accepted_acquisition_time_s": 100
+}

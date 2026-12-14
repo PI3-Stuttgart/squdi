@@ -1,0 +1,3 @@
+condition,target_pairs,non_target_middle_pairs,early_late_control_pairs,early_a_late_b,late_a_early_b,assignment_symmetry_pvalue,target_to_control,distinguishable_equal_path_pvalue,outer_singles_ratio
+matched,15,0,38,12,26,0.03355243967962451,0.39473684210526316,,1.4180737101337684
+reference,47,21,38,13,25,0.07295138851623051,1.236842105263158,0.3856694201192796,1.5736071724472407

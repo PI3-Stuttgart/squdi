@@ -6,6 +6,7 @@ from qudi.interface.finite_sampling_io_interface import (
     FiniteSamplingIOConstraints,
 )
 from qudi.hardware.jaeger_computer_technik.adwin_base import AdwinBase, AdwinStatus
+from qudi.hardware.jaeger_computer_technik.helpers_adwin import SCAN_CLOCK_PAR, scan_clock_port
 import os
 import numpy as np
 import time
@@ -48,7 +49,7 @@ class Adwin_Scanning_Device(
     """
 
     _analog_outputs = ConfigOption(name="channels", missing="warn")
-    _digital_outputs = ConfigOption(name="clock", missing="warn")
+    _digital_outputs = ConfigOption(name="clock", missing="error")
     ao_min_rate = 1  # Hz
     ao_max_rate = 10e3  # conservative #10 MHz?
     ci_max_timebase = 5e7  # 50 MHz clock, oder?
@@ -56,7 +57,10 @@ class Adwin_Scanning_Device(
 
     def on_activate(self):
         self.log.info("Activate Adwin Galvo scanner")
+        clock_port = scan_clock_port(self._digital_outputs)
         self.boot_adwin()
+        if self.write_par(SCAN_CLOCK_PAR, clock_port + 1) != AdwinStatus.EXECUTED:
+            raise RuntimeError(f"Could not configure the ADwin scan clock on DIO {clock_port}.")
         self.start_adwin_processes(["sweeping_1D_interaptable.TB6"])
         self._current_position = np.array([0, 0, 0])  # TODO
 

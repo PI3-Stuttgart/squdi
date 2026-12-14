@@ -99,18 +99,18 @@ config = {
             },
             "digital_outputs": {
                 1: {},  # MW switch TTL
-                2: {"inverted": True},  # Laser 620 det AOM TTL
+                2: {"inverted": True},  # Laser 620 det AOM TTL or TT attodry trigger
                 3: {},  # Gate Trigger - TT channel 5.
                 4: {},  # Memory Trigger - TT channle 4
                 5: {},  # Laser 620 pi PPG trigger
                 6: {},  # Laser 520 TTL
-                7: {},  # Laser 450 TTL
+                7: {},  # Laser 450 TTL or Trigger TimeTagger (Hist)
                 8: {},  # Laser 520 AOM TTL
                 9: {},  # Laser 620 AOM TTL
                 10: {},  # Laser 620 pi AOM TTL
             },
             "analog_inputs": {
-                1: {"offset": 0, "gain_db": -3},  # SPCM 1
+                1: {"offset": 0, "gain_db": -3},  # SPCM 1 (APD 1), external 10 dB attenuator
                 2: {"offset": 0, "gain_db": -3},  # SPCM 2
             },
         }
@@ -163,6 +163,18 @@ config = {
                 "trigit": "DO_pulse",
             },
         },
+        "Hist_Trigger": {
+                "digitalInputs": {
+                    "trigger": {
+                        "port": ("con1", 7),
+                        "delay": TIMETAGGER_COUNTER_DELAY,
+                        "buffer": 0,
+                    },
+                },
+                "operations": {
+                    "trigit": "DO_pulse",
+                },
+        },
         "TT_attodry_trigger": {
             "digitalInputs": {
                 "trigger": {
@@ -174,6 +186,18 @@ config = {
             "operations": {
                 "trigit": "DO_pulse",
             },
+        },
+        # Independent digital-only aliases let the optical-pair experiment keep
+        # the AOM open while giving the PPG a single short trigger.
+        "Laser_620_pi_PPG_trigger": {
+            "digitalInputs": {"trigger": {"port": ("con1", 5),
+                "delay": LASER_620_PI_PPG_TTL_DELAY, "buffer": 0}},
+            "operations": {"active": "DO_pulse"},
+        },
+        "Laser_620_pi_AOM_gate": {
+            "digitalInputs": {"trigger": {"port": ("con1", 10),
+                "delay": LASER_620_PI_AOM_TTL_DELAY, "buffer": 0}},
+            "operations": {"active": "DO_pulse"},
         },
         "Laser_620_pi": {
             "singleInput": {
@@ -283,10 +307,10 @@ config = {
             },
             "outputs": {"out1": ("con1", 1)},
             "outputPulseParameters": {
-                "signalThreshold": -200,  # ADC units
+                "signalThreshold": -870,  # Approx. +300 mV at input with -3 dB gain and zero offset
                 "signalPolarity": "Below",
-                "derivativeThreshold": -82,
-                "derivativePolarity": "Below",
+                "derivativeThreshold": -2048,  # Effectively disable the slope requirement
+                "derivativePolarity": "Above",
             },
             "time_of_flight": round_to_nearest_4(SPCM_1_DELAY),
             "smearing": 0,

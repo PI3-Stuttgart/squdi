@@ -1,0 +1,19 @@
+{
+  "value": 0.5360824742268041,
+  "ci95_low": 0.23003793357608615,
+  "ci95_high": 0.7416114061677492,
+  "overlap_pairs": 15,
+  "control_pairs": 776,
+  "gate_pair_ratio": 0.041666666666666664,
+  "background_subtracted": false,
+  "status": "model_dependent_side_peak_visibility",
+  "intrinsic_indistinguishability": null,
+  "central_pairs": 15,
+  "side_pairs_total": 776,
+  "number_of_side_peaks": 12,
+  "no_hom_baseline": 0.5,
+  "measured_central_side_ratio": 0.23195876288659792,
+  "formula": "V_side = 1 - (A0 / mean(A_side)) / g0_distinguishable_model",
+  "assumptions": "Nominal balanced interferometer; equally bright independent single-photon excitations; equivalent gated wave packets.",
+  "uncertainty_note": "Poisson counting interval includes central and side totals; excludes lag correlations, CRC-gap exposure differences, blinking, background and model/calibration uncertainty."
+}

@@ -1,0 +1,50 @@
+{
+  "data_dir": "F:\\Data\\NuclearOps\\Qinu\\SSR_calibration_2\\20261118-h13m06s47_SSR_calibration_2",
+  "requirements": {
+    "e1": 1,
+    "e2": 1
+  },
+  "input_prior_e1_before_selection": 0.5,
+  "fixed_settings": {},
+  "sweep_range": null,
+  "drop_sweeps": [],
+  "apply_init_cut": true,
+  "apply_csr_cut": true,
+  "initial_max_override": null,
+  "final_min_override": null,
+  "detail_durations_ns": [
+    400000,
+    300000,
+    300000
+  ],
+  "photon_requirements_e1": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+  ],
+  "photon_requirements_e2": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+  ],
+  "min_state_success_pct": 50.0,
+  "min_assigned_per_state": 100,
+  "min_label_answers_for_map": 20,
+  "definitions": {
+    "overall_fidelity": "correct / assigned",
+    "reported_state_reliability": "correct answers of label / all answers of label",
+    "success_after_cuts": "assigned / selected",
+    "success_raw": "assigned / raw",
+    "correct_raw": "correct / raw"
+  }
+}

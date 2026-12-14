@@ -1,0 +1,2 @@
+init_check_duration_ns,first_ssr_duration_ns,second_ssr_duration_ns,N_r,complete,F_r_first_pct,F_r_second_pct
+300000,300000,300000,1,True,90.14701825358124,84.08259518472985

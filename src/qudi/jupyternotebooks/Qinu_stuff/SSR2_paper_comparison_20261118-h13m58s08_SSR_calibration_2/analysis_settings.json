@@ -1,0 +1,30 @@
+{
+  "reference": "https://doi.org/10.1103/PhysRevX.14.041008",
+  "data_dir": "F:\\Data\\NuclearOps\\Qinu\\SSR_calibration_2\\20261118-h13m58s08_SSR_calibration_2",
+  "first_transition": "e1",
+  "duration_setting_ns": null,
+  "fixed_settings": {},
+  "sweep_range": null,
+  "drop_sweeps": [],
+  "N_r": 1,
+  "threshold_scan": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+  ],
+  "apply_init_cut": true,
+  "apply_csr_cut": true,
+  "initial_max": 1,
+  "final_min": 5,
+  "outcome_encoding": {
+    "0": "bright",
+    "1": "dark"
+  },
+  "protocol_equivalent": false,
+  "reason": "Optical switching, full-probe counting, and different selection checks"
+}

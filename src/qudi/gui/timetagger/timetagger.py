@@ -56,6 +56,7 @@ class TTGui(GuiBase):
 
     _hist_bin_width = StatusVar('hist_bin_width', default=50)
     _hist_record_length = StatusVar('hist_record_length', default=10)
+    _hist_trigger = StatusVar('hist_trigger', default=None)
     _save_folderpath = StatusVar('save_folder_path', default='Default')
    
     save_folderpath = StatusVar('save_folderpath', default='')
@@ -78,6 +79,7 @@ class TTGui(GuiBase):
         """
 
         self._save_window_geometry(self._mw)
+        self._timetaggerlogic.sigHistStateChanged.disconnect(self.update_hist_state)
         self.__disconnect_fit_control_signals()
         self._fsd.close()
         self._fsd = None
@@ -169,6 +171,8 @@ class TTGui(GuiBase):
         for ch in hist_channels:
             self._mw.histChannelComboBox.addItem(f'{ch}')
 
+        self._populate_histogram_triggers()
+
         self.curves = dict()
         self.averaged_curves = dict()
         for i, ch in enumerate(counter_channels):
@@ -251,6 +255,12 @@ class TTGui(GuiBase):
         self._mw.histRecordLengthDoubleSpinBox.setValue(self._hist_record_length)
         self.sigToggleHist.connect(
             self._timetaggerlogic.configure_hist, QtCore.Qt.QueuedConnection)
+        self._mw.histTriggerComboBox.currentIndexChanged.connect(self.update_hist)
+        self._mw.histChannelComboBox.currentIndexChanged.connect(self.update_hist)
+        self._mw.histBinWidthDoubleSpinBox.editingFinished.connect(self.update_hist)
+        self._mw.histRecordLengthDoubleSpinBox.editingFinished.connect(self.update_hist)
+        self._timetaggerlogic.sigHistStateChanged.connect(
+            self.update_hist_state, QtCore.Qt.QueuedConnection)
         self.sigToggleDump.connect(
             self._timetaggerlogic.dump_data, QtCore.Qt.QueuedConnection)
         self._timetaggerlogic.sigHistDataChanged.connect(
@@ -264,6 +274,11 @@ class TTGui(GuiBase):
         self._mw.dumpNewPathPushButton.clicked.connect(self._new_dump_path_clicked)
 
         self._mw.counter_checkBox.setChecked(True)
+        if self._timetaggerlogic.histogram_state['running']:
+            self.update_hist_state(self._timetaggerlogic.histogram_state)
+        else:
+            # Publish the displayed settings even when the Toggle button is off.
+            self.update_hist()
     
     def show(self):
         """Make window visible and put it above all other windows.
@@ -320,17 +335,63 @@ class TTGui(GuiBase):
         x_arr, y_arr = data['corr_data']
         self.curves['corr'].setData(y=y_arr, x=x_arr)
     
+    def _populate_histogram_triggers(self):
+        combo = self._mw.histTriggerComboBox
+        blocker = QtCore.QSignalBlocker(combo)
+        try:
+            combo.clear()
+            for name, channel in self._timetaggerlogic.histogram_triggers.items():
+                combo.addItem(f'{name} (TT ch {channel})', name)
+            index = combo.findData(self._hist_trigger)
+            if index < 0:
+                index = combo.findData(self._timetaggerlogic.default_histogram_trigger)
+            combo.setCurrentIndex(index)
+        finally:
+            blocker.unblock()
+        self._hist_trigger = combo.currentData()
+
     def update_hist(self):
         self._hist_bin_width = self._mw.histBinWidthDoubleSpinBox.value()
         self._hist_record_length = self._mw.histRecordLengthDoubleSpinBox.value()
 
         toggle = self._mw.toggleHistPushButton.isChecked()
-        signal_data = {'hist': (self._hist_bin_width, self._hist_record_length, int(self._mw.histChannelComboBox.currentText()), toggle)}
+        self._hist_trigger = self._mw.histTriggerComboBox.currentData()
+        signal_data = {
+            'hist': (self._hist_bin_width, self._hist_record_length,
+                     int(self._mw.histChannelComboBox.currentText()), toggle),
+            'hist_trigger': self._hist_trigger,
+        }
+        if toggle:
+            self.curves['hist'].setData(x=[], y=[])
         self.sigToggleHist.emit(signal_data)
     
     def update_hist_data(self, data):
         x_arr, y_arr = data['hist_data']
         self.curves['hist'].setData(y=y_arr, x=x_arr)
+
+    def update_hist_state(self, state):
+        """Reflect recording started/stopped by NuclearOps without reconfiguring it."""
+        widgets = (self._mw.toggleHistPushButton, self._mw.histChannelComboBox,
+                   self._mw.histTriggerComboBox, self._mw.histBinWidthDoubleSpinBox,
+                   self._mw.histRecordLengthDoubleSpinBox)
+        blockers = [QtCore.QSignalBlocker(widget) for widget in widgets]
+        try:
+            width, length, channel, _ = state['hist']
+            self._mw.histBinWidthDoubleSpinBox.setValue(width)
+            self._mw.histRecordLengthDoubleSpinBox.setValue(length)
+            self._mw.histChannelComboBox.setCurrentText(str(channel))
+            combo = self._mw.histTriggerComboBox
+            combo.setCurrentIndex(combo.findData(state['hist_trigger']))
+            self._hist_trigger = state['hist_trigger']
+            self._hist_bin_width, self._hist_record_length = width, length
+            self._mw.toggleHistPushButton.setChecked(state['running'])
+            for widget in (*widgets, self._mw.resetHistPushButton):
+                widget.setEnabled(not state['owned'])
+            self._mw.toggleHistPushButton.setToolTip(
+                'Recording controlled by NuclearOps' if state['owned'] else '')
+        finally:
+            for blocker in blockers:
+                blocker.unblock()
     
     def _new_path_clicked(self):
         new_path = QtWidgets.QFileDialog.getExistingDirectory(self._mw, 'Select Folder')

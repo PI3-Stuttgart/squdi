@@ -1,0 +1,15 @@
+{
+  "data_dir": "F:\\Data\\NuclearOps\\Qinu\\SSR_assignment_calibration\\20261119-h13m34s28_SSR_assignment_calibration",
+  "ssr_state": "e1",
+  "power_nw": 10.0,
+  "duration_ns": 200000,
+  "threshold": 1,
+  "init_check_duration_ns": 300000,
+  "apply_init_cut": false,
+  "apply_csr_cut": false,
+  "validation_sweeps": [
+    8,
+    9
+  ],
+  "fixed_settings": {}
+}

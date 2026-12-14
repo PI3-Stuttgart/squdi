@@ -58,16 +58,18 @@ class waveform_generation:
         voltages = np.around(voltages)
         return voltages
 
-    def create_pulse(self, pulse_width: float, pulse_delay: float, pulse_shape: str = "square", pulse_amplitude: int = 255):
+    def create_pulse(self, pulse_width: float, pulse_delay: float, pulse_shape: str = "square", pulse_amplitude: int = 255,
+                     pulse_spacing: float = 56.0):
         """Creates a pulse with the given parameters and returns the corresponding waveform as an array of integers.
         pulse_width: width of the pulse in ns
         pulse_delay: delay of the pulse in ns
-        pulse_shape: shape of the pulse, either 'square' or 'gaussian'
+        pulse_shape: 'square', 'gaussian', or 'two_gaussians'
+        pulse_spacing: peak-to-peak separation in ns for two_gaussians
         pulse_amplitude: amplitude of the pulse, between 0 and 255
         """
 
-        pulse_width_bins = int(pulse_width / 0.2)
-        pulse_delay_bins = int(pulse_delay / 0.2)
+        pulse_width_bins = int(round(pulse_width / 0.2))
+        pulse_delay_bins = int(round(pulse_delay / 0.2))
 
         waveform = np.zeros((512,))
 
@@ -80,12 +82,23 @@ class waveform_generation:
             case "square":
                 waveform = np.zeros((512,))
                 waveform[pulse_delay_bins : pulse_width_bins + pulse_delay_bins] = np.ones(pulse_width_bins) * pulse_amplitude
-            case "gaussian":
+            case "gaussian" | "two_gaussians":
                 sigma = pulse_width_bins / (2 * np.sqrt(2 * np.log(2)))  # pulse_width_bins is FWHM
                 center = pulse_delay_bins + 3 * sigma
 
                 bins = np.arange(512)
                 waveform = np.around(pulse_amplitude * np.exp(-((bins - center) ** 2) / (2 * sigma**2)))
+                if pulse_shape == 'two_gaussians':
+                    if not np.isfinite(pulse_spacing) or pulse_spacing <= 0:
+                        raise ValueError('Two-Gaussian spacing must be finite and positive.')
+                    spacing_bins = int(round(pulse_spacing/.2))
+                    if not np.isclose(spacing_bins*.2, pulse_spacing):
+                        raise ValueError('Two-Gaussian spacing must use the 0.2 ns sample grid.')
+                    if pulse_delay_bins + 6*sigma + spacing_bins > 512:
+                        raise ValueError('Both Gaussians must fit in the 102.4 ns PPG buffer.')
+                    waveform = np.around(np.minimum(pulse_amplitude,
+                        pulse_amplitude * (np.exp(-((bins-center)**2)/(2*sigma**2)) +
+                                           np.exp(-((bins-center-spacing_bins)**2)/(2*sigma**2)))))
 
             case "continuous_sin":
                 bins = np.arange(512)
@@ -313,9 +326,11 @@ class PPG512(Base):
                     waveform_points.append(column)
 
         # Add checksum at end of waveform data, needs to be calculated from the hex values of the waveform data
-        check_sum = get_chck_summ(file_path)
-        waveform_points.append("0x" + str(check_sum)[2:4])
-        waveform_points.append("0x" + str(check_sum)[4:6])
+        check_sum = int(get_chck_summ(file_path), 16)
+        # CRCs can start with zero: slicing hex(0x0f0e) would send f0,0e.
+        # Always send the complete 16-bit checksum, most-significant byte first.
+        waveform_points.append(f"0x{(check_sum >> 8) & 0xff:02x}")
+        waveform_points.append(f"0x{check_sum & 0xff:02x}")
         query = ""
         for point in waveform_points:
             query += point
@@ -355,8 +370,10 @@ class PPG512(Base):
         self.wg.create_a_waveform_file(self.wg.create_zero(), fname="temp.txt")
         ans = self.write_waveform(fname="temp.txt")
 
-    def write_pulse(self, pulse_width: float, pulse_shape: str, pulse_delay: float = 0, pulse_amplitude: int = 255):
-        waveform = self.wg.create_pulse(pulse_width, pulse_delay, pulse_shape, pulse_amplitude)
+    def write_pulse(self, pulse_width: float, pulse_shape: str, pulse_delay: float = 0, pulse_amplitude: int = 255,
+                    pulse_spacing: float = 56.0):
+        waveform = self.wg.create_pulse(pulse_width, pulse_delay, pulse_shape, pulse_amplitude,
+                                      pulse_spacing=pulse_spacing)
         self.wg.create_a_waveform_file(waveform, fname=pulse_shape + ".txt")
         ans = self.write_waveform(file_name=pulse_shape + ".txt")
         print(ans)

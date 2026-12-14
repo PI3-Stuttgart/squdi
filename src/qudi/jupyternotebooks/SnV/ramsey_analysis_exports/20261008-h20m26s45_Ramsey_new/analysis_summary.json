@@ -1,0 +1,20 @@
+{
+  "source_run": "F:\\Data\\NuclearOps\\Qinu\\Ramsey_new\\20261008-h20m26s45_Ramsey_new",
+  "selected_exponents": {
+    "e1": 2,
+    "e2": 2
+  },
+  "uncertainty_method": "local covariance and whole-sweep bootstrap",
+  "bootstrap_repeats": 100,
+  "diagnostics": [
+    {
+      "state": "e1",
+      "messages": []
+    },
+    {
+      "state": "e2",
+      "messages": []
+    }
+  ],
+  "notes": "Ramsey frequency sign is undetermined; timing uses requested tau; no readout correction"
+}
