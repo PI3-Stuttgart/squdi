@@ -6,7 +6,7 @@ Squdi extends Qudi with measurement modules under `src/qudi/`. Device contracts 
 
 ## Build and Development Commands
 
-Use Python 3.9 to match the release workflows. The package declares Python 3.8 through 3.10 support and depends on PySide2.
+The release workflows use Python 3.9. The current Qinu OPX code uses syntax introduced in Python 3.10. Use the verified lab environment for acquisition, or start with Python 3.10 when rebuilding it. See [Local Qinu development](docs/qinu_local_development.md).
 
 - `python -m pip install -e .` installs the modules and their dependencies in an activated virtual environment. In the provisioned cloud workspace, activate the existing environment with `source /workspace/squdi-env/bin/activate`.
 - `python setup.py sdist bdist_wheel` builds the source archive and wheel in `dist/`, as in the release workflows. Install `wheel` first.
@@ -27,3 +27,7 @@ Use short, specific commit subjects, following examples in the history such as `
 ## Functional Documentation
 
 Document new or changed workflows in `docs/` with the code change. Briefly describe how users start the workflow, how its main components interact, and any relevant compatibility or validation limits. See [Qinu measurement scheduling](docs/qinu_measurement_queue.md).
+
+## Qinu Handoff
+
+Read [Qinu work status](docs/qinu_work_status.md) before resuming the cleanup in a new session. Keep it current when the scope, an open decision, or the validation status changes.
