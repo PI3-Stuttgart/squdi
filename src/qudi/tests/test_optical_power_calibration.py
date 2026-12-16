@@ -534,7 +534,7 @@ class OpticalPowerTests(unittest.TestCase):
         with patch.object(SnVCalibration, "configure") as configure, patch.object(SnVCalibration, "run") as run:
             queue.mainloop_handler()
             configure.assert_called_once()
-            run.assert_called_once_with(queue.thread.stop_request)
+            run.assert_called_once_with(queue._stop_event)
             self.assertTrue(configure.call_args.kwargs['use_calibrated_limits'])
         queue.finish_measurement()
 

@@ -152,7 +152,7 @@ class SSRTests(unittest.TestCase):
         with patch.object(SnVCalibration, "configure") as configure, patch.object(SnVCalibration, "run") as run:
             queue.mainloop_handler()
             configure.assert_called_once()
-            run.assert_called_once_with(queue.thread.stop_request)
+            run.assert_called_once_with(queue._stop_event)
             self.assertTrue(configure.call_args.kwargs['apply_init_cut'])
             self.assertFalse(configure.call_args.kwargs['do_ple_refocus_A1'])
         queue.finish_measurement()

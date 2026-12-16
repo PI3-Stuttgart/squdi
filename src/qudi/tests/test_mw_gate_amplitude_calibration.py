@@ -127,7 +127,7 @@ class FineAmplitudeTests(unittest.TestCase):
         with patch.object(SnVCalibration, "configure") as configure, patch.object(SnVCalibration, "run") as run:
             q.mainloop_handler()
             configure.assert_called_once()
-            run.assert_called_once_with(q.thread.stop_request)
+            run.assert_called_once_with(q._stop_event)
         q.finish_measurement()
         curves=summarize_mw_gate_amplitudes(n.fine_gate_frame());selected=select_mw_gate_amplitudes(curves)
         tracker.save_mw_gate_amplitude_calibration(dict(selected=selected))

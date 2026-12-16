@@ -14,6 +14,6 @@ Qinu keeps the existing scan definitions, QUA sequences, and storage formats. Pr
 
 ## Stopping and checking locally
 
-**Stop** clears waiting jobs on the next scheduler tick and signals the active worker to exit cooperatively. A stop detected during preparation prevents the scheduler from starting the worker.
+**Stop** sets the scheduler's abort event and clears waiting jobs on the next timer tick. A stop detected during preparation prevents the worker from starting. The scheduler keeps a running job active until its worker exits, including any fitting or saving after acquisition reports idle. It then removes the job from the queue and records it in the history once. Deactivating the scheduler clears its queue and records any active job while the worker exits cooperatively.
 
 Run the scheduler regression tests from the repository root with `python -m unittest discover -s src/qudi/tests -p test_qinu_queue_dispatch.py`. These tests use substitutes for lab hardware. Validate acquisition on the OPX separately.

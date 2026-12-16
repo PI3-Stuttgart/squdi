@@ -149,7 +149,7 @@ class GateTimingTests(unittest.TestCase):
         with patch.object(SnVCalibration, "configure") as configure, patch.object(SnVCalibration, "run") as run:
             q.mainloop_handler()
             configure.assert_called_once()
-            run.assert_called_once_with(q.thread.stop_request)
+            run.assert_called_once_with(q._stop_event)
             self.assertEqual(configure.call_args.kwargs['amplitude_percent'],94)
         q.finish_measurement()
         curves=summarize_mw_gate_timings(data());selected=select_mw_gate_timings(curves)

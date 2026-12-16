@@ -11,7 +11,6 @@ import logging
 import os
 import pickle
 import sys
-import threading
 import traceback
 
 # from gui.queue.Queue import queue_gui
@@ -29,7 +28,6 @@ from qudi.core.connector import Connector
 
 # from qin
 # import qudi.logic.ODMR_nops as odmr; importlib.reload(odmr)
-from qudi.util.mutex import Mutex
 
 # import multi_channel_awg_seq as MCAS; reload(MCAS)
 import qudi.logic.misc as misc
@@ -175,7 +173,6 @@ class queue_logic(GenericLogic):
     acquisition_progress = pyqtSignal(object)
     user_script_list = misc.ret_property_array_like_typ("user_script_list", str)
     guis = []  # stores names of all open guis (later on used to dump them periodically)
-    _StopTimeout = 60.0
 
     __TIME_FORMAT_STR__ = "%Y%m%d-h%Hm%Ms%S"
 
@@ -197,10 +194,10 @@ class queue_logic(GenericLogic):
 
     def __init__(self, config: Dict[str, Any], **kwargs: Any) -> None:
         super(queue_logic, self).__init__(config=config, **kwargs)
-        self._threadlock = Mutex()
         self.script_history: List[Dict[str, Any]] = []
         self.timer = QTimer(self)
-        self.thread = None
+        self._stop_event = multiprocess.Event()
+        self._tick_in_progress = False
         self._shutting_down = False
 
         self.timer.setInterval(3000)
@@ -251,7 +248,12 @@ class queue_logic(GenericLogic):
             self.timer.stop()
 
         self._set_stop_request()
-        self._clear_pending_queue(update_gui=False, keep_current=True)
+        try:
+            self._clear_pending_queue(update_gui=False)
+        finally:
+            # Release the scheduler's bookkeeping while the worker aborts
+            # cooperatively. Its stop event stays set after deactivation.
+            self.finish_measurement()
 
         if hasattr(self, "_gui"):
             self._gui = None
@@ -275,9 +277,10 @@ class queue_logic(GenericLogic):
         self._script_queue = ScriptQueueList(oktypes=(ScriptQueueStep), list_owner=self)
         # ``self.q`` is the authoritative execution queue.
         self.q = Queue()
+        if self._stop_event.is_set():
+            # A worker from a previous activation may still hold the old event.
+            self._stop_event = multiprocess.Event()
         self.timer.start()
-        self.run_thread()
-        # self.track_memory_usage_thread()
 
     @property
     def script_queue(self) -> ScriptQueueList:
@@ -427,96 +430,57 @@ class queue_logic(GenericLogic):
     # script queue
     ####################################################################################################################
 
-    def run_new(self) -> None:
-        """
-        Legacy placeholder thread target.
-
-        The queue itself is driven by ``self.timer``. The auxiliary thread still
-        exists because its ``stop_request`` event is passed into userscripts as
-        the cooperative abort flag.
-        """
-        pass
-        # self.timer.start()
-
     def mainloop_handler(self) -> None:
-        """Single scheduler tick.
-
-        The timer repeatedly calls this method to:
-        1. process a stop request,
-        2. inspect the currently running userscript, or
-        3. start the next queued script.
-        """
-        if not hasattr(self, "q"):
+        """Process one scheduler tick, including completion and Stop."""
+        if self._shutting_down or self._tick_in_progress or not hasattr(self, "q"):
             return
 
-        stop_requested = self.thread is not None and self.thread.stop_request.is_set()
-
-        # print('mainloop NOPS QUEUE watcher..')
-        if stop_requested:
-            # Clear all queued-but-not-started work. The currently running script
-            # is left in place so it can notice the abort event and exit cleanly.
-            print("stop request")
-            self._clear_pending_queue(update_gui=not self._shutting_down, keep_current=True)
-            if self._shutting_down:
-                return
-            if not hasattr(self, "current_script"):
-                self.thread.stop_request.clear()
-                self.acquisition_progress.emit(dict(phase="stopped"))
-                return
-
-        if self._shutting_down:
-            return
-
+        self._tick_in_progress = True
         try:
-            if hasattr(self, "current_script"):
-                # ``cun`` is the NuclearOPs-like object created by the active
-                # userscript module. Its ``state`` tells the queue whether that
-                # run is still executing or can be finalized.
-                cun = self.cun
-                # A calibration can still be fitting/saving after acquisition
-                # has set state='idle'. Keep ownership until its worker exits.
-                worker = getattr(cun, "thread", None)
-                if worker is not None and worker.is_alive():
-                    return
-                if cun is None or cun.state not in ["run", "sequence_testing"]:
-                    print("its finished, fininishing ")
-                    self.finish_measurement()
-                    if stop_requested:
-                        self.thread.stop_request.clear()
-                        self.acquisition_progress.emit(dict(phase="stopped"))
-                        return
-                    self.start_next_measurement()
-                else:
-                    print("CUN state is " + cun.state + " doing nothing...")
-                    pass
-                    # print('There is a cun but it is workin, check you later...')
-                    # we need to wait...
-            else:
-                if self.q.empty():
-                    return
-                print("starting a new measurements")
-                self.start_next_measurement()
-                # waiting for the measurement to finish.
+            stop_requested = self._stop_event.is_set()
+            if stop_requested:
+                self._clear_pending_queue(keep_current=True)
 
-        except Exception as e:
+            if hasattr(self, "current_script"):
+                cun = self.cun
+                # A calibration can still be fitting or saving after reporting idle.
+                worker = getattr(cun, "thread", None)
+                if worker is not None:
+                    if worker.is_alive():
+                        return
+                elif cun is not None and cun.state in ("run", "sequence_testing"):
+                    # Legacy scripts without a worker expose only their state.
+                    return
+                self.finish_measurement()
+
+            if self._stop_event.is_set():
+                if not self._shutting_down:
+                    if not stop_requested:
+                        self._clear_pending_queue()
+                    self._stop_event.clear()
+                    self.acquisition_progress.emit(dict(phase="stopped"))
+                return
+
+            self.start_next_measurement()
+        except Exception as exc:
             self.log.exception("Queue could not start or finish the measurement")
-            self._report_calibration_queue_status(getattr(self, "current_script", {}), f"Failed to start: {e}")
-            self.acquisition_progress.emit(dict(phase="failed", message=str(e)))
-            self._clear_pending_queue(update_gui=not self._shutting_down, keep_current=True)
-            exc_type, exc_value, exc_tb = sys.exc_info()
-            traceback.print_exception(exc_type, exc_value, exc_tb)
-            self.finish_measurement()
-        """
-        This should do what previously was in while loop of the run old function
-        :return: 
-        """
+            try:
+                self._report_calibration_queue_status(
+                    getattr(self, "current_script", {}), f"Failed to start: {exc}"
+                )
+                self.acquisition_progress.emit(dict(phase="failed", message=str(exc)))
+                self._clear_pending_queue(update_gui=not self._shutting_down, keep_current=True)
+            finally:
+                self.finish_measurement()
+        finally:
+            self._tick_in_progress = False
 
     def start_next_measurement(self) -> bool:
         """Pop the next queued task and start it through the scheduler."""
         if self._shutting_down or hasattr(self, "current_script"):
             return False
 
-        stop_request = self.thread.stop_request if self.thread is not None else multiprocess.Event()
+        stop_request = self._stop_event
         if stop_request.is_set():
             return False
 
@@ -534,9 +498,6 @@ class queue_logic(GenericLogic):
             )
         )
         self._start_user_script(stop_request)
-        print("entering waiting loop in queue...")
-
-        ### Here the queue should wait for the measurement to be finished...# TODO signal replacement for the future...
         return True
 
     def _start_user_script(self, stop_request) -> None:
@@ -565,102 +526,24 @@ class queue_logic(GenericLogic):
                 f"Userscript {module.__name__!r} must define prepare_measurement(...) or run_fun(...)."
             )
 
-    def wait_for_a_measurement(self) -> None:
-        """
-        Legacy blocking wait helper kept for reference.
-
-        The active implementation uses the non-blocking timer scheduler instead.
-        """
-        if hasattr(self, "cun"):
-            while self.cun.state == "run":
-                QtTest.QTest.qSleep(1000)  # This is Qt version for time.sleep to prevent freezinng. also doesnt work for PySide2.
-            else:
-                print("new measurement can be started")
-        else:
-            pass
-
     def finish_measurement(self) -> None:
-        """Finalize bookkeeping for the active userscript and unload its module."""
-        if not hasattr(self, "current_script"):
-            self.log.debug("finish_measurement called without an active current_script.")
+        """Release the active job once, even if its queue row is already gone."""
+        script = self.__dict__.pop("current_script", None)
+        if script is None:
             return
 
-        module_name = self.current_script["module_name"]
-        try:
+        module_name = script["module_name"]
+        self.script_history.append(script)
+        sys.modules.pop(module_name, None)
+        self.q.task_done()
+        if self.script_queue:
             self.script_queue.pop(0)
-            self.script_history.append(self.current_script)
-            self.log.info("Userscript {} has finished...".format(module_name[10:]))
-            del self.current_script
-            self.q.task_done()
-
-        except IndexError:
-            print("no more scripts in the queue..")
-            return
-        finally:
-            sys.modules.pop(module_name, None)
-
-    def run_old(self) -> None:
-        """Legacy blocking queue implementation retained for comparison/debugging."""
-
-        ## Why this is needed??????
-
-        # from tools_2 import emod
-        # emod.JobManager().start() ## maybe this is something which makes multiple sequences actuakly working.
-        # start the CronDaemon
-        # from tools_2 import cron
-        # cron.CronDaemon().start()
-        self.dummy_test_variable = 123
-
-        while True:
-            if self.thread.stop_request.is_set():
-                self.q.queue.clear()
-                self.script_queue.list = []
-                self.thread.stop_request.clear()
-            try:  ### runs the measurement!
-                self.current_script = self.q.get()
-                self.thread.stop_request.clear()  # this is necessary although it shouldn't be.
-                self.log.info(
-                    "Starting Userscript {}...{}".format(
-                        self.current_script["module_name"][10:],
-                        self.thread.stop_request.is_set(),
-                    )
-                )
-                self._start_user_script(self.thread.stop_request)
-                print("entering waiting loop in queue...")
-
-                ### Here the queue should wait for the measurement to be finished...# TODO signal replacement for the future...
-
-                if hasattr(self, "cun"):
-                    while self.cun.state == "run":
-                        QtTest.QTest.qSleep(1000)  # 1000  # This is Qt version for time.sleep to prevent freezinng.
-                        print("waaaaaaaiiittt")
-                    else:
-                        print("new measurement can be started")
-                else:
-                    pass
-
-                self.script_history.append(self.current_script)
-                self.script_queue.pop(0)
-                self.log.info("Userscript {} has finished...".format(self.current_script["module_name"][10:]))
-                del self.current_script
-                self.q.task_done()
-            except Exception:  # Not running the measurement.
-                self.q.queue.clear()
-                self.script_queue.list = []
-                exc_type, exc_value, exc_tb = sys.exc_info()
-                traceback.print_exception(exc_type, exc_value, exc_tb)
-
-    def run_thread(self) -> None:
-        """Create the auxiliary thread object that stores the stop event."""
-        self.thread = threading.Thread(target=self.run_new)
-        self.thread.stop_request = multiprocess.Event()
-        self.thread.start()
+        self.log.info("Userscript %s has finished.", module_name[10:])
 
     def _set_stop_request(self) -> None:
         """Set the cooperative abort event seen by active userscripts."""
-        if self.thread is not None:
-            self.thread.stop_request.set()
-            self.acquisition_progress.emit(dict(phase="stopping"))
+        self._stop_event.set()
+        self.acquisition_progress.emit(dict(phase="stopping"))
 
     def _clear_pending_queue(self, update_gui: bool = True, keep_current: bool = False) -> None:
         """Remove queued jobs that have not started yet.
@@ -805,13 +688,13 @@ class queue_logic(GenericLogic):
     def add_snv_calibration(self, kind, options):
         if self._shutting_down:
             raise RuntimeError("The queue is shutting down. Reactivate it before queueing a calibration.")
-        if self.thread is not None and self.thread.stop_request.is_set():
+        if self._stop_event.is_set():
             if hasattr(self, "current_script"):
                 raise RuntimeError("The previous measurement is stopping. Wait for it to finish, then queue calibration again.")
             # A stop from an earlier run must not discard this new request on
             # the next scheduler tick. Clear only work belonging to that stop.
             self._clear_pending_queue()
-            self.thread.stop_request.clear()
+            self._stop_event.clear()
         names = {"odmr": "SnV_ODMR_refocus", "rabi": "SnV_Rabi_calibration", "optical_power": "SnV_optical_power_Rabi_calibration", "ssr": "SnV_SSR_fidelity_calibration", "mw_gate": "SnV_MW_gate_timing_calibration", "mw_gate_amplitude": "SnV_MW_gate_amplitude_calibration"}
         name = names[kind]
         if any(name in step.name for step in self.script_queue):

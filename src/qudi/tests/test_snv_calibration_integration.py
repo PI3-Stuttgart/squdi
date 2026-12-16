@@ -233,7 +233,6 @@ class IntegrationTests(unittest.TestCase):
         queue = queue_logic(config={}, name="test_calibration_queue", qudi_main_weakref=lambda: None)
         queue.q = Queue()
         queue._script_queue = ScriptQueueList(ScriptQueueStep, queue)
-        queue.thread = SimpleNamespace(stop_request=threading.Event())
         queue.tt = SimpleNamespace(snv_frequency_mhz=221.1, setup_parameters=self.settings)
         self.addCleanup(queue.timer.stop)
         self.addCleanup(queue._clear_pending_queue)
@@ -248,11 +247,11 @@ class IntegrationTests(unittest.TestCase):
         self.addCleanup(window.close)
         self.addCleanup(connector.disconnect)
         # Reproduce a click after a previous Stop but before the scheduler tick.
-        queue.thread.stop_request.set()
+        queue._stop_event.set()
         dock.start.click()
         self.app.processEvents()
         self.assertEqual(queue.q.qsize(), 1)
-        self.assertFalse(queue.thread.stop_request.is_set())
+        self.assertFalse(queue._stop_event.is_set())
         self.assertIn("Queued", dock.status.text())
         self.assertEqual(queue.script_queue[0].pd["durations_ns"], list(range(20, 2001, 20)))
         module_name = queue.q.queue[0]["module_name"]
@@ -260,8 +259,7 @@ class IntegrationTests(unittest.TestCase):
         with patch.object(SnVCalibration, "configure") as configure, patch.object(SnVCalibration, "run") as run:
             queue.mainloop_handler()
             configure.assert_called_once()
-            run.assert_called_once_with(queue.thread.stop_request)
-            start.assert_called_once()
+            run.assert_called_once_with(queue._stop_event)
             self.assertEqual(configure.call_args.kwargs["amplitudes_percent"], [20, 40, 60, 80, 100])
         self.app.processEvents()
         self.assertIn("Starting", dock.status.text())
@@ -280,12 +278,12 @@ class IntegrationTests(unittest.TestCase):
 
     def test_calibration_waits_while_stop_is_pending_and_reports_removal(self):
         queue = self.make_test_queue()
-        queue.thread.stop_request.set()
+        queue._stop_event.set()
         queue.current_script = {"module_name": "fake", "script_name": "other"}
         with self.assertRaisesRegex(RuntimeError, "stopping"):
             queue.add_snv_calibration("rabi", {})
         del queue.current_script
-        queue.thread.stop_request.clear()
+        queue._stop_event.clear()
         messages = []
         queue.snv_calibration_updated.connect(messages.append)
         queue.q.put(dict(script_name="SnV_Rabi_calibration"))
