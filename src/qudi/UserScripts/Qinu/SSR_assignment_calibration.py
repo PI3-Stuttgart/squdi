@@ -8,6 +8,7 @@ import os
 from collections import OrderedDict
 
 import numpy as np
+from qudi.logic.recording_storage import MeasurementStorage
 import qudi.hardware.OPX.program_container as pc
 import qudi.UserScripts.helpers.sequence_creation_helpers as sch
 import qudi.UserScripts.helpers.shared as ush
@@ -144,7 +145,6 @@ def settings(pdc=None):
         # Last slow axis varies fastest: acquire both preparations at every setting.
         ("Init_state", (prepared_states, "slow")),
     ])
-    nuclear.save_trace_efficient = True
     nuclear.file_notes = (
         "Single-pulse binary SSR power-duration calibration. "
         "THREE raw counts per trial: opposite-state initialization check, SSR, final CSR. "
@@ -162,6 +162,9 @@ def settings(pdc=None):
         n_values=(nuclear.number_of_simultaneous_measurements
                   * nr_repeating_intergration * sum(step[3] for step in ana_seq)),
     )
+
+
+MEASUREMENT_STORAGE = MeasurementStorage(trace="external")
 
 
 def prepare_measurement(*, queue, **kwargs):

@@ -2,6 +2,7 @@
 
 import importlib
 
+from qudi.logic.recording_storage import MeasurementStorage
 import qudi.UserScripts.helpers.sequence_creation_helpers as sch
 
 importlib.reload(sch)
@@ -156,6 +157,9 @@ def settings(pdc={}):
         sm=1,
         n_values=nuclear.number_of_simultaneous_measurements * nr_repeating_intergration,
     )
+
+
+MEASUREMENT_STORAGE = MeasurementStorage()
 
 
 def prepare_measurement(*, queue, **kwargs):

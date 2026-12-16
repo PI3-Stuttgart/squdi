@@ -7,9 +7,9 @@ from scipy.optimize import least_squares
 from scipy.stats import chi2
 from scipy.stats import binomtest
 try:
-    from .self_hom_analysis import poisson_pair_contrast, window_pair_matrix
+    from .self_hom_analysis import poisson_pair_contrast, raw_hom_archives, window_pair_matrix
 except ImportError:
-    from self_hom_analysis import poisson_pair_contrast, window_pair_matrix
+    from self_hom_analysis import poisson_pair_contrast, raw_hom_archives, window_pair_matrix
 
 
 def paired_path_report(result, gate_pair_ratio=1.):
@@ -238,7 +238,7 @@ def window_sensitivity(result, windows):
     """Recount fixed timing fits; never optimize a window for maximum suppression."""
     matrices={tuple(w):np.zeros((3,3),dtype=np.int64) for w in windows}
     item=result['conditions']['matched'];ca=item['centers_ns']['a'];cb=item['centers_ns']['b']
-    for file in result.get('source_files',list((result['data_dir']/'hom_raw').glob('*.npz'))):
+    for file in (result['source_files'] if 'source_files' in result else raw_hom_archives(result['data_dir'])):
         with np.load(file,allow_pickle=False) as z:
             meta=json.loads(str(z['metadata_json']))
             if meta.get('status')!='complete' or meta.get('acquisition_mode','signal')!='signal':continue
@@ -282,7 +282,7 @@ def crc_age_report(result,max_age=100):
     totals={state:dict(attempts=np.zeros(max_age,dtype=np.int64),early=np.zeros(max_age,dtype=np.int64),
                        late=np.zeros(max_age,dtype=np.int64)) for state in result['conditions']}
     offsets=result['settings']['photon_offsets_ns']
-    for file in result.get('source_files',list((result['data_dir']/'hom_raw').glob('*.npz'))):
+    for file in (result['source_files'] if 'source_files' in result else raw_hom_archives(result['data_dir'])):
         with np.load(file,allow_pickle=False) as z:
             meta=json.loads(str(z['metadata_json']))
             if meta.get('status')!='complete' or meta.get('acquisition_mode','signal')!='signal':continue

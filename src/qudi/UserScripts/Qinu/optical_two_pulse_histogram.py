@@ -9,6 +9,7 @@ import importlib
 import os
 from collections import OrderedDict
 
+from qudi.logic.recording_storage import MeasurementStorage
 import qudi.hardware.OPX.program_container as pc
 import qudi.UserScripts.helpers.sequence_creation_helpers as sch
 import qudi.UserScripts.helpers.shared as ush
@@ -135,8 +136,9 @@ def settings(pdc=None):
     ])
     nuclear.number_of_simultaneous_measurements = 1
     nuclear.queue.gated_counter.set_n_values(mcas=None, sm=1, n_values=repetitions*len(ana_seq))
-    nuclear.use_hist = True
-    nuclear.save_hist_timetags = True
+
+
+MEASUREMENT_STORAGE = MeasurementStorage(histogram="run", raw_timetags=True)
 
 
 def prepare_measurement(*, queue, **kwargs):

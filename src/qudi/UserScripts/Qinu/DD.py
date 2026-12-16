@@ -3,6 +3,7 @@ import os
 from collections import OrderedDict
 
 import numpy as np
+from qudi.logic.recording_storage import MeasurementStorage
 import qudi.hardware.OPX.program_container as pc
 import qudi.logic.nuclear_ops_opx_utils as nuclear_opx_utils
 import qudi.UserScripts.helpers.sequence_creation_helpers as sch
@@ -173,6 +174,9 @@ def settings(pdc={}):
             # * nr_repeating_intergration
         ),
     )
+
+
+MEASUREMENT_STORAGE = MeasurementStorage()
 
 
 def prepare_measurement(*, queue, **kwargs):

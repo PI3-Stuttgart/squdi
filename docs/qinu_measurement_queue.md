@@ -17,3 +17,5 @@ Qinu keeps the existing scan definitions, QUA sequences, and storage formats. Pr
 **Stop** clears waiting jobs on the next scheduler tick and signals the active worker to exit cooperatively. A stop detected during preparation prevents the scheduler from starting the worker.
 
 Run the scheduler regression tests from the repository root with `python -m unittest discover -s src/qudi/tests -p test_qinu_queue_dispatch.py`. These tests use substitutes for lab hardware. Validate acquisition on the OPX separately.
+
+See [Qinu special recordings](qinu_special_recordings.md) for the Self-HOM, Time Tagger, and histogram outputs.

@@ -94,18 +94,14 @@ def _raw_helpers():
     return module
 
 
-def _index(directory, raw, wanted):
+def _index(directory, raw, wanted, recording_io):
     files = sorted(directory.glob('*.npz'))
     if raw:
         files += [p.with_suffix('.ttbin') for p in sorted(directory.glob('*.json'))
                   if not p.with_suffix('.npz').exists() and p.with_suffix('.ttbin').exists()]
     result = {}
     for path in files:
-        if path.suffix == '.npz':
-            with np.load(path, allow_pickle=False) as archive:
-                meta = json.loads(str(archive['metadata_json']))
-        else:
-            meta = json.loads(path.with_suffix('.json').read_text(encoding='utf-8'))
+        meta = recording_io.recording_metadata(path)
         if raw and meta.get('status') != 'complete':
             continue
         rows = meta.get('scan_rows', [])
@@ -169,9 +165,13 @@ def load_crosstalk(data_dir, states=('e1', 'e2'), sweep_range=None, drop_sweeps=
         wanted = {(s, state) for s, state in wanted if s in common}
     if not wanted or any(not any(state == name for _, state in wanted) for name in states):
         raise ValueError('No completed acquisitions for both states remain')
-    raw_files = _index(data_dir/'histogram_shots', True, wanted) if source != 'saved' else {}
+    raw_io = _raw_helpers()
+    recording_io = raw_io.deferred_recordings
+    raw_files = (_index(recording_io.recording_directory(data_dir, 'shot'), True, wanted, recording_io)
+                 if source != 'saved' else {})
     source_used = ('raw' if wanted <= raw_files.keys() else 'saved') if source == 'auto' else source
-    files = raw_files if source_used == 'raw' else _index(data_dir/'histogram_acquisitions', False, wanted)
+    files = (raw_files if source_used == 'raw' else
+             _index(recording_io.recording_directory(data_dir, 'histogram'), False, wanted, recording_io))
     if not wanted <= files.keys():
         raise FileNotFoundError(f'Missing {source_used} histograms for {sorted(wanted-files.keys())}')
     if source_used == 'saved' and selection != 'all':
@@ -186,7 +186,6 @@ def load_crosstalk(data_dir, states=('e1', 'e2'), sweep_range=None, drop_sweeps=
     totals = {state: np.zeros(len(edges)-1, dtype=np.int64) for state in states}
     exposures = dict.fromkeys(states, 0)
     entries, records, channels = [], [], set()
-    raw_io = _raw_helpers()
     for sweep, state in sorted(wanted):
         row = rows.loc[rows.sweeps.eq(sweep) & rows.init_state.eq(state)].iloc[0]
         trace_path = data_dir/row.trace
@@ -206,6 +205,8 @@ def load_crosstalk(data_dir, states=('e1', 'e2'), sweep_range=None, drop_sweeps=
         column = result_columns[0]
         masks = _check_masks(shots, sequence)
         path, meta = files[(sweep, state)]
+        if meta.get("trace_reference") and meta["trace_reference"] != row.trace:
+            raise ValueError(f"{path.name}: histogram references a different acquisition trace")
         gate_start_ns = gate_stop_ns = np.nan
         if source_used == 'raw':
             with raw_io.readable_raw_histogram(path, meta) as archive:

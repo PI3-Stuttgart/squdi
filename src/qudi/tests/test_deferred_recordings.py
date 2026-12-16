@@ -95,6 +95,26 @@ class DeferredTests(unittest.TestCase):
             self.assertTrue(raw.exists());self.assertTrue(raw.with_suffix('.counts.npy').exists())
             with np.load(result['files'][0]) as z:np.testing.assert_array_equal(z['shot_counts'],counts)
 
+    def test_histogram_conversion_uses_shared_trace_and_preserves_block_id(self):
+        events, counts, meta = example()
+        meta.update(conversion_status="pending", expected_shots=3, block_id="block",
+                    trace_reference="traces/block.npy")
+        with tempfile.TemporaryDirectory() as folder:
+            directory = Path(folder) / "histogram_shots"
+            directory.mkdir()
+            raw = publish(directory, "block", meta)
+            trace = Path(folder) / meta["trace_reference"]
+            trace.parent.mkdir()
+            np.save(trace, counts.ravel())
+            output = prepare_recordings(folder, kind="shot", reader_factory=reader_for(events))
+            self.assertEqual(output["converted"], 1)
+            self.assertTrue(raw.exists())
+            self.assertTrue(trace.exists())
+            self.assertFalse(raw.with_suffix(".counts.npy").exists())
+            with np.load(output["files"][0], allow_pickle=False) as archive:
+                np.testing.assert_array_equal(archive["shot_counts"], counts)
+                self.assertEqual(json.loads(str(archive["metadata_json"]))["block_id"], "block")
+
     def test_existing_archive_with_wrong_expected_shots_is_not_included(self):
         events,meta=hom_example()
         with tempfile.TemporaryDirectory() as folder:

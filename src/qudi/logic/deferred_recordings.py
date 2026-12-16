@@ -12,6 +12,44 @@ from pathlib import Path
 import numpy as np
 
 
+def recording_directory(root, kind):
+    """Resolve the existing Qinu run directories for writers and readers."""
+    return Path(root) / {
+        "hom": "hom_raw", "pairs": "hom_pairs",
+        "shot": "histogram_shots", "histogram": "histogram_acquisitions",
+    }[kind]
+
+
+def recording_metadata(path, *, archive=None):
+    """Load embedded or sidecar metadata and identify legacy blocks by filename."""
+    path = Path(path)
+    if archive is not None:
+        metadata = json.loads(str(archive["metadata_json"]))
+    elif path.suffix == ".npz":
+        with np.load(path, allow_pickle=False) as archive:
+            metadata = json.loads(str(archive["metadata_json"]))
+    else:
+        metadata = json.loads(path.with_suffix(".json").read_text(encoding="utf-8"))
+    metadata.setdefault("block_id", path.stem)
+    return metadata
+
+
+def gate_counts_path(raw, metadata):
+    """Resolve the shared trace in a run or the legacy block-local counts."""
+    raw = Path(raw)
+    if "trace_reference" not in metadata:
+        return raw.with_suffix(".counts.npy")
+    root = raw.resolve().parent.parent
+    counts = (root / metadata["trace_reference"]).resolve()
+    if counts.parent != root / "traces" or counts.suffix != ".npy":
+        raise ValueError(f"{raw.name}: invalid gate count trace reference")
+    return counts
+
+
+def load_gate_counts(raw, metadata):
+    return np.load(gate_counts_path(raw, metadata), allow_pickle=False, mmap_mode="r")
+
+
 def atomic_json(path, metadata):
     path=Path(path);temporary=path.with_name(path.name+'.tmp')
     def encode(value):
@@ -77,7 +115,7 @@ def convert_recording(raw,metadata=None,*,kind='hom',reader_factory=None,
     original data untouched. Never treats recording/interrupted data as complete.
     """
     raw=Path(raw);destination=raw.with_suffix('.npz')
-    meta=(json.loads(raw.with_suffix('.json').read_text(encoding='utf-8'))
+    meta=(recording_metadata(raw)
           if metadata is None else dict(metadata))
     if meta.get('status')!='complete':return dict(raw=str(raw),status='skipped',reason=meta.get('status'))
     expected=meta.get('expected_shots')
@@ -96,9 +134,7 @@ def convert_recording(raw,metadata=None,*,kind='hom',reader_factory=None,
             converter=_helper('self_hom_analysis').compact_recording
             output=converter(raw,meta,expected_shots=int(expected),reader_factory=reader_factory)
         elif kind=='shot':
-            counts=raw.with_suffix('.counts.npy')
-            if not counts.exists():raise FileNotFoundError(f'Missing original per-gate counts: {counts}')
-            trace=np.load(counts,allow_pickle=False,mmap_mode='r')
+            trace=load_gate_counts(raw,meta)
             converter=_helper('shot_histogram').compact_recording
             output=converter(raw,trace,meta,reader_factory=reader_factory,retain_raw=True,
                 exclude_ambiguous_references=exclude_ambiguous_references)
@@ -115,7 +151,7 @@ def prepare_recordings(data_dir,*,kind='hom',matched_only=False,interferometer_d
     Files published after discovery belong to the next analysis run. Existing NPZ
     archives remain supported without raw files. Errors/busy blocks are explicit.
     """
-    root=Path(data_dir);directory=root/('hom_raw' if kind=='hom' else 'histogram_shots')
+    directory = recording_directory(data_dir, kind)
     started=datetime.now(timezone.utc).isoformat()
     archives=sorted(directory.glob('*.npz'))
     sidecars=sorted(directory.glob('*.json'))
@@ -132,12 +168,12 @@ def prepare_recordings(data_dir,*,kind='hom',matched_only=False,interferometer_d
     ready=[];rows=[];files=set()
     for sidecar in sidecars:
         try:
-            meta=json.loads(sidecar.read_text(encoding='utf-8'))
+            meta=recording_metadata(sidecar)
             if wanted(meta):ready.append((sidecar.with_suffix('.ttbin'),meta))
         except Exception as error:rows.append(dict(raw=str(sidecar),status='failed',error=str(error)))
     for file in archives:
         try:
-            with np.load(file,allow_pickle=False) as z:meta=json.loads(str(z['metadata_json']))
+            meta=recording_metadata(file)
             if wanted(meta):
                 _validate_archive(file,kind)
                 files.add(file)

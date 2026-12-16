@@ -6,6 +6,7 @@ import numpy as np
 from qm import qua
 from qm.qua import declare, for_each_, infinite_loop_
 
+from qudi.logic.recording_storage import MeasurementStorage
 import qudi.hardware.OPX.program_container as pc
 import qudi.UserScripts.helpers.shared as ush
 import qudi.UserScripts.helpers.snippets_awg_OPX as sna
@@ -134,6 +135,9 @@ def start_smiq_cw() -> None:
         microwave.off()
     microwave.set_cw(frequency=smiq_freq, power=smiq_power)
     microwave.cw_on()
+
+
+MEASUREMENT_STORAGE = MeasurementStorage()
 
 
 def prepare_measurement(*, queue, **kwargs):

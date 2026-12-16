@@ -1,0 +1,19 @@
+# Qinu Special Recordings
+
+Each Qinu userscript declares `MEASUREMENT_STORAGE` as a `MeasurementStorage` instance. The queue applies it after preparation and before starting NuclearOps. `MeasurementStorage()` uses the tracker defaults. Set `trace="external"` for separate numeric traces, `trace="summary"` for the standard results table without the progress trace, and `histogram="run"` or `histogram="acquisition"` for histogram output. `raw_timetags` controls the shot recording in standard histogram scripts. Self-HOM also has independent switches for online pairs and raw clicks. The SnV optical-power calibration selects its recording policy from the queued readout mode.
+
+The shared writer is `src/qudi/logic/recording_storage.py`. The Time Tagger outputs share a block ID, channel roles, time unit, and status. Paths in the table are relative to the run directory.
+
+| Output | Produced by | Contents and timing |
+|---|---|---|
+| `hom_pairs/<id>.npz` and `<id>.json` | `self_hom_two_pulse.py`, default storage mode | Candidate pairs within the configured time and attempt windows, arrival histograms, and validation metadata. Saved at the end of each block. The archive embeds the metadata also published in the JSON sidecar. |
+| `hom_raw/<id>.ttbin` and `<id>.json` | Optional raw capture in `self_hom_two_pulse.py` | Original Time Tagger events from both detectors and the reference and gate channels. Can run alongside online pair capture under the same block ID. The sidecar records completion and the expected attempt count. |
+| `hom_raw/<id>.npz` | Deferred Self-HOM conversion | Detector-specific photon delays and attempt indices, reference timestamps, and attempt boundaries. The converter validates the markers and retains the original recording. |
+| `histogram_shots/<id>.ttbin`, `<id>.json`, and derived `<id>.npz` | `optical_pi_histogram.py`, `optical_two_pulse_histogram.py`, `optical_puls_crosstalk_check.py`, `spin_photon_corr_MW.py`, and the SnV optical-power calibration with histogram readout | Original single-detector events plus acquisition settings and a reference to `traces/<id>.npy` when the same per-gate counts are already stored as an efficient trace. Otherwise counts are stored in `<id>.counts.npy`. The compact archive associates photons and reference markers with individual attempts for offline SSR and CSR cuts. Conversion is usually deferred. Optical-power calibration with histogram readout needs the archive during acquisition. |
+| `histogram.{npz,dat,png}` and `histogram_acquisitions/<id>.{npz,dat,png}` | Shared NuclearOps histogram export when enabled, with per-block exports for selected scripts | Binned counts, exported as an array, a text table, and a plot. The crosstalk script includes sweep and initial state in per-block filenames. These histograms lack per-attempt information for SSR and CSR cuts. |
+
+SnV calibration summaries such as `calibration_fit.json`, `ssr_fidelity_result.json`, `mw_gate_timings.json`, and `mw_gate_amplitudes.json` are derived experiment results. Analysis outputs such as `hom_summary.csv`, plots, and temporary pair or reference caches are also separate from the acquisition files.
+
+The shared deferred converter is in `src/qudi/logic/deferred_recordings.py`. It validates closed recordings, coordinates concurrent conversion, and retains originals on the default deferred path. The legacy immediate shot conversion can remove the original files after validating the archive.
+
+The directories and compact archive schemas stay compatible with existing notebooks. The shared reader accepts legacy sidecars and archives, deriving the block ID from the filename when needed. It follows `trace_reference` in new shot recordings and reads `<id>.counts.npy` for older blocks. Self-HOM progress markers count attempts. They do not provide SSR or CSR counts.

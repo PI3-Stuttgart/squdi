@@ -34,7 +34,7 @@ from collections.abc import Sequence
 from numbers import Number
 from typing import Any
 
-from qudi.logic import efficient_trace_store
+from qudi.logic import efficient_trace_store, recording_storage
 from qudi.logic.qudip_enhanced import data_handling, save_qutip_enhanced
 from qudi.logic.qudip_enhanced.data_generation import DataGeneration
 from qudi.logic.qudip_enhanced.util import ret_property_list_element
@@ -687,10 +687,11 @@ class NuclearOPs(DataGeneration):
                     if self.save_trace_efficient and not getattr(self,'omit_progress_trace',False):
                         # Publish a lightweight reference only after the full array
                         # and per-acquisition analysis settings were written.
-                        reference = efficient_trace_store.write_trace(
+                        reference = self._recording_trace_reference or efficient_trace_store.write_trace(
                             self.save_dir, self.ana_trace.trace,
                             {key: getattr(self.ana_trace, key)
                              for key in efficient_trace_store.ANALYSIS_FIELDS},
+                            block_id=self._recording_block_id,
                         )
                         self.data.set_observations(
                             [OrderedDict(trace=reference)]
@@ -1664,6 +1665,8 @@ class NuclearOPs(DataGeneration):
         self.queue.log.info("cun:get_trace:starting a longer trace")
 
         ## This is preparing a gated counter and running a sequence.
+        self._recording_block_id = None
+        self._recording_trace_reference = None
         if self.use_hist and self.histogram_per_acquisition:
             # Existing session API resets the GUI histogram without changing its settings.
             self._histogram_logic.histogram_session('start', self._histogram_owner_token)
@@ -1672,6 +1675,8 @@ class NuclearOPs(DataGeneration):
                 scan_rows=self.current_iterator_df.to_dict(orient='records'),
                 **getattr(self, '_laser_offset_state', {}))
         shot_recording = self.start_shot_histogram()
+        if shot_recording is not None:
+            self._recording_block_id = shot_recording[0].stem
         count_finished = False
         try:
             self.queue.gated_counter.count(
@@ -1859,8 +1864,6 @@ class NuclearOPs(DataGeneration):
         """Start a minimal temporary stream after RF warmup, before counter acquisition."""
         if not (self.use_hist and self.save_hist_timetags and getattr(self, 'do_save', True)):
             return None
-        from pathlib import Path
-        from uuid import uuid4
         trace = self.ana_trace
         sequence = trace.analyze_sequence_with_apd_channels
         if (self.number_of_simultaneous_measurements != 1
@@ -1874,11 +1877,9 @@ class NuclearOPs(DataGeneration):
         if end is None or len({detector, reference, begin, end}) != 4:
             raise ValueError('Compact shot histograms require a dedicated histogram trigger '
                              'and distinct detector/gate/stop channels')
-        directory = Path(self.save_dir) / 'histogram_shots'
-        directory.mkdir(parents=True, exist_ok=True)
-        filename = directory / (uuid4().hex + '.ttbin')
         metadata = {
-            'status': 'recording', 'analyze_sequence': sequence,
+            'format': 'nuclearops-shot-raw',
+            'analyze_sequence': sequence,
             'simultaneous_measurements': self.number_of_simultaneous_measurements,
             'detector_channel': int(detector), 'histogram_trigger_channel': int(reference),
             'gate_start_channel': int(begin), 'gate_stop_channel': int(end),
@@ -1889,33 +1890,36 @@ class NuclearOPs(DataGeneration):
         }
         if getattr(self, '_laser_offset_state', None) and self.laser_frequency_offset_enabled:
             metadata.update(self._laser_offset_state)
-        sidecar = filename.with_suffix('.json')
-        sidecar.write_text(json.dumps(metadata, default=efficient_trace_store._json_default, indent=2),
-                           encoding='utf-8')
-        # No extra SSR/CSR APD streams: those values are already gated counts.
-        self._histogram_logic.histogram_session('tags_start', self._histogram_owner_token,
-            filename=str(filename), channels=[int(detector), int(reference), int(begin), int(end)])
+        filename, metadata = recording_storage.new_recording(
+            self.save_dir, "shot", metadata, [detector], reference, begin, end
+        )
+        recording_storage.start_timetags(
+            self._histogram_logic.histogram_session, self._histogram_owner_token,
+            filename, metadata
+        )
         return filename, metadata
 
     def finish_shot_histogram(self, recording, complete):
         if recording is None:
             return
-        from qudi.logic.deferred_recordings import atomic_json
         from qudi.logic.shot_histogram import compact_recording
         filename, metadata = recording
         self._histogram_logic.histogram_session('tags_stop', self._histogram_owner_token)
-        # Preserve counts even if an interrupted or mismatched recording needs
-        # recovery. Do not silently associate photons with a different shot.
         trace = np.asarray(self.ana_trace.trace)
-        counts_path=filename.with_suffix('.counts.npy')
-        temporary=counts_path.with_suffix('.npy.tmp')
-        with temporary.open('wb') as stream:
-            np.save(stream,trace,allow_pickle=False)
-        temporary.replace(counts_path)
-        metadata['status'] = 'complete' if complete else 'interrupted'
-        metadata['conversion_status']='pending' if complete else 'not_eligible'
-        metadata['expected_shots']=int(trace.size//len(metadata['analyze_sequence']))
-        atomic_json(filename.with_suffix('.json'),metadata)
+        counts = trace
+        if (complete and getattr(self, "save_trace_efficient", False)
+                and not getattr(self, "omit_progress_trace", False)):
+            reference = efficient_trace_store.write_trace(
+                self.save_dir, trace,
+                {key: getattr(self.ana_trace, key) for key in efficient_trace_store.ANALYSIS_FIELDS},
+                block_id=filename.stem,
+            )
+            self._recording_trace_reference = metadata["trace_reference"] = reference
+            counts = None
+        recording_storage.finish_recording(
+            filename, metadata, complete,
+            int(trace.size // len(metadata['analyze_sequence'])), counts=counts
+        )
         if getattr(self,'defer_histogram_conversion',True):
             return
         if complete:
@@ -1924,7 +1928,7 @@ class NuclearOPs(DataGeneration):
             except Exception:
                 self.queue.log.exception('Compact histogram conversion failed; raw stream and counts retained')
             else:
-                filename.with_suffix('.counts.npy').unlink()
+                filename.with_suffix('.counts.npy').unlink(missing_ok=True)
                 filename.with_suffix('.json').unlink()
 
     def start_histogram_recording(self) -> None:
@@ -1966,9 +1970,11 @@ class NuclearOPs(DataGeneration):
                                          len(self.ana_trace.analyze_sequence)),
                     **getattr(self, '_laser_offset_state', {})}
         snapshot = {**snapshot, 'metadata': metadata}
+        block_id = getattr(self, "_recording_block_id", None) or uuid4().hex
+        metadata["block_id"] = block_id
         self._histogram_acquisition_metadata = metadata
-        prefix = os.path.join(self.save_dir, 'histogram_acquisitions', uuid4().hex)
-        NuclearOPs._write_histogram_snapshot(snapshot, prefix)
+        prefix = recording_storage.histogram_acquisition_path(self, block_id)
+        NuclearOPs._write_histogram_snapshot(snapshot, str(prefix))
 
     def save_histogram_data(self) -> None:
         """Save cumulative histogram data and its PNG beside the NuclearOps files."""

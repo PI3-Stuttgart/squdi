@@ -34,7 +34,7 @@ deferred_recordings = _load_helper("deferred_recordings")
 
 
 def selected_raw_histogram_sources(data_dir, acquisitions):
-    directory = Path(data_dir) / "histogram_shots"
+    directory = deferred_recordings.recording_directory(data_dir, "shot")
     sources = []
     matched_traces = set()
     candidates = sorted(directory.glob("*.npz"))
@@ -43,11 +43,7 @@ def selected_raw_histogram_sources(data_dir, acquisitions):
                    if not p.with_suffix(".npz").exists()
                    and p.with_suffix(".ttbin").exists()]
     for source in candidates:
-        if source.suffix == ".npz":
-            with np.load(source, allow_pickle=False) as archive:
-                meta = json.loads(str(archive["metadata_json"]))
-        else:
-            meta = json.loads(source.with_suffix(".json").read_text(encoding="utf-8"))
+        meta = deferred_recordings.recording_metadata(source)
         if meta.get("status") != "complete":
             continue
         scan_rows = meta.get("scan_rows", [])
@@ -60,6 +56,8 @@ def selected_raw_histogram_sources(data_dir, acquisitions):
         for key, value in scan.items():
             if key in acquisitions:
                 matching &= acquisitions[key].eq(value).to_numpy()
+        if meta.get("trace_reference"):
+            matching &= acquisitions["trace"].eq(meta["trace_reference"]).to_numpy()
         if not matching.any():
             continue
         if matching.sum() != 1:
@@ -101,9 +99,6 @@ def readable_raw_histogram(source, meta):
             raise ValueError(f"{source.name} is not a completed recording")
         yield Path(converted['file'])
         return
-    counts_path = source.with_suffix(".counts.npy")
-    if not counts_path.exists():
-        raise FileNotFoundError(f"Missing per-shot counts: {counts_path}")
     # compact_recording deletes its input stream after verification. Work only
     # on temporary copies, so it never changes the original measurement files.
     with tempfile.TemporaryDirectory(prefix="correlation_hist_") as directory:
@@ -112,7 +107,7 @@ def readable_raw_histogram(source, meta):
             suffix = part.name[len(source.stem):-len(".ttbin")]
             if suffix == "" or (suffix.startswith(".") and suffix[1:].isdigit()):
                 shutil.copy2(part, Path(directory) / part.name)
-        trace = np.load(counts_path, allow_pickle=False)
+        trace = deferred_recordings.load_gate_counts(source, meta)
         try:
             archive = compact_recording(copied, trace, meta, exclude_ambiguous_references=True)
         except ValueError as error:
@@ -745,10 +740,11 @@ def summarize_window_correlations(counts, exposure, heralded_shots=None):
 
 def _source_signature(sources, ranges, bin_width):
     files = []
-    for source, _ in sources:
+    for source, metadata in sources:
         dependencies = [source]
         if source.suffix == ".ttbin":
-            dependencies += [source.with_suffix(".json"), source.with_suffix(".counts.npy")]
+            dependencies += [source.with_suffix(".json"),
+                             deferred_recordings.gate_counts_path(source, metadata)]
             dependencies += [part for part in source.parent.glob(source.stem + ".*.ttbin")
                              if part.name[len(source.stem)+1:-6].isdigit()]
         files.extend((str(path.resolve()), path.stat().st_size, path.stat().st_mtime_ns)

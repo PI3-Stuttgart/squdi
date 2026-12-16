@@ -9,10 +9,8 @@ histogram_shots/ retains shot-linked timestamps and the original SSR/CSR counts.
 import importlib
 import os
 from collections import OrderedDict
-from pathlib import Path
-from types import MethodType
-from uuid import uuid4
 
+from qudi.logic.recording_storage import MeasurementStorage
 import qudi.hardware.OPX.program_container as pc
 import qudi.UserScripts.helpers.sequence_creation_helpers as sch
 import qudi.UserScripts.helpers.shared as ush
@@ -99,23 +97,6 @@ def ret_ret_mcas(pdc):
     return ret_mcas
 
 
-def save_state_histogram(self):
-    """Label each acquisition's histogram without modifying shared NuclearOps code."""
-    if not getattr(self, "do_save", True):
-        return
-    state, = self.current_iterator_df["init_state"].unique()
-    sweep, = self.current_iterator_df["sweeps"].unique()
-    snapshot = self._histogram_logic.histogram_session("snapshot", self._histogram_owner_token)
-    metadata = {**snapshot["metadata"],
-                "scope": "one acquisition; histogram reset after RF warmup",
-                "scan_rows": self.current_iterator_df.to_dict(orient="records"),
-                "counted_shots": len(self.ana_trace.trace) // len(self.ana_trace.analyze_sequence)}
-    self._histogram_acquisition_metadata = metadata
-    prefix = Path(self.save_dir) / "histogram_acquisitions" / (
-        f"sweep_{int(sweep):03d}_init_{state}_{uuid4().hex}")
-    self._write_histogram_snapshot({**snapshot, "metadata": metadata}, str(prefix))
-
-
 def settings(pdc={}):
     #ana_seq = [["init", "<", 1, 1, 0, 1], ["result", ">", 0, 1, 0, 1], ["init", ">", 5, 1, 0, 1]]
     # ana_seq = [["result", ">", 0, 1, 0, 1, 2], ["init", ">", nuclear.setup_parameters.csr.csr_threshold, 1, 0, 1]]
@@ -168,10 +149,12 @@ def settings(pdc={}):
         * nr_repeating_intergration
         * len(ana_seq),
     )
-    nuclear.use_hist = True
-    nuclear.histogram_per_acquisition = True
-    nuclear.save_hist_timetags = True
-    nuclear.save_acquisition_histogram = MethodType(save_state_histogram, nuclear)
+
+
+MEASUREMENT_STORAGE = MeasurementStorage(
+    histogram="acquisition", raw_timetags=True,
+    histogram_labels=("sweeps", "init_state"),
+)
 
 
 def prepare_measurement(*, queue, **kwargs):

@@ -557,6 +557,9 @@ class queue_logic(GenericLogic):
         if callable(prepare):
             prepare(queue=self, **script["pd"])
             if not stop_request.is_set():
+                storage = getattr(module, "MEASUREMENT_STORAGE", None)
+                if storage is not None:
+                    storage.apply(module.nuclear)
                 module.nuclear.run(stop_request)
         elif callable(legacy_run):
             legacy_run(stop_request, queue=self, **script["pd"])

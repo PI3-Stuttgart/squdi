@@ -9,6 +9,7 @@ from pathlib import Path
 
 import numpy as np
 from qm import qua
+from qudi.logic.recording_storage import MeasurementStorage
 from qudi.hardware.OPX import program_container as pc
 from qudi.UserScripts.helpers import sequence_creation_helpers as sch
 from qudi.UserScripts.helpers import snippets_awg_OPX as sna
@@ -97,7 +98,6 @@ def settings(pdc=None):
         ("inter_probe_wait", ([1_000], "slow")),
     ])
     nuclear.number_of_simultaneous_measurements = 1
-    nuclear.save_trace_efficient = True
     nuclear.x_axis_title = "SSR readout time per probe (ns)"
     nuclear.file_notes = (
         "Combined two-colour SSR. result_0: first probe bright, second dark; "
@@ -114,6 +114,9 @@ def settings(pdc=None):
     nuclear.queue.gated_counter.set_n_values(
         mcas=None, sm=1,
         n_values=REPETITIONS_PER_POINT * sum(step[3] for step in analyze_sequence))
+
+
+MEASUREMENT_STORAGE = MeasurementStorage(trace="external")
 
 
 def prepare_measurement(*, queue, **kwargs):

@@ -1,8 +1,7 @@
 ﻿"""Offline analysis of compact online HOM pairs (no TimeTagger/Qudi dependency)."""
-import json
 from pathlib import Path
 import numpy as np
-from self_hom_analysis import fit_arrival_centers
+from self_hom_analysis import fit_arrival_centers, recording_io
 
 
 def pair_exposure(blocks):
@@ -41,11 +40,13 @@ def load_pair_run(data_dir,spacing_ns=56.,mode='signal',power_nw=None,*,
     if max_b_clicks_per_million is not None:
         if not np.isfinite(max_b_clicks_per_million) or max_b_clicks_per_million <= 0:
             raise ValueError('Detector B singles limit must be positive and finite, or None')
-    root=Path(data_dir);files=sorted((root/'hom_pairs').glob('*.npz'))
+    root = Path(data_dir)
+    storage = recording_io()
+    files = sorted(storage.recording_directory(root, 'pairs').glob('*.npz'))
     blocks=[];counts=None;edges=None;mapping=None
     for file in files:
         with np.load(file,allow_pickle=False) as z:
-            meta=json.loads(str(z['metadata_json']))
+            meta=storage.recording_metadata(file, archive=z)
             if meta.get('format')!='self-hom-pairs' or meta.get('version')!=1:continue
             if meta.get('status')!='complete' or meta.get('errors') or meta.get('error'):continue
             if meta.get('acquisition_mode','signal')!=mode or not np.isclose(meta['pulse_spacing_ns'],spacing_ns):continue

@@ -20,6 +20,10 @@ def load_functions(path, names, namespace, class_name=None):
                     if isinstance(node, ast.ClassDef) and node.name == class_name)
     functions = [node for node in tree.body
                  if isinstance(node, ast.FunctionDef) and node.name in names]
+    if "MEASUREMENT_STORAGE" in names:
+        functions = [node for node in tree.body if isinstance(node, ast.Assign)
+                     and any(isinstance(target, ast.Name) and target.id == "MEASUREMENT_STORAGE"
+                             for target in node.targets)] + functions
     exec(compile(ast.Module(body=functions, type_ignores=[]), str(path), "exec"), namespace)
 
 
@@ -49,6 +53,7 @@ class QinuQueueDispatchTests(unittest.TestCase):
     def test_queue_prepares_then_starts_once(self):
         calls = Mock()
         module = SimpleNamespace(prepare_measurement=calls.prepare,
+                                 MEASUREMENT_STORAGE=SimpleNamespace(apply=calls.storage),
                                  nuclear=SimpleNamespace(run=calls.run),
                                  run_fun=calls.legacy)
         self.use_script(module)
@@ -61,7 +66,8 @@ class QinuQueueDispatchTests(unittest.TestCase):
         self.assertIs(self.queue.q.get_nowait(), next_task)
         calls.prepare.assert_called_once_with(queue=self.queue, option=3)
         calls.run.assert_called_once_with(self.abort)
-        self.assertEqual([call[0] for call in calls.mock_calls], ["prepare", "run"])
+        calls.storage.assert_called_once_with(module.nuclear)
+        self.assertEqual([call[0] for call in calls.mock_calls], ["prepare", "storage", "run"])
 
     def test_preparation_failure_does_not_start_or_use_legacy_entry_point(self):
         module = SimpleNamespace(prepare_measurement=Mock(side_effect=ValueError("invalid setup")),
@@ -98,6 +104,8 @@ class QinuQueueDispatchTests(unittest.TestCase):
         module.nuclear.run.assert_not_called()
 
     def test_all_qinu_scripts_prepare_and_start_through_the_queue(self):
+        from qudi.logic.recording_storage import MeasurementStorage
+
         scripts = sorted((ROOT / "UserScripts/Qinu").glob("*.py"))
         for path in scripts:
             with self.subTest(script=path.name):
@@ -110,15 +118,17 @@ class QinuQueueDispatchTests(unittest.TestCase):
                 namespace = {
                     "nuclear": nuclear, "settings": settings, "SetupSnapshot": Mock(),
                     "PULSE_SPACINGS_NS": [56], "SAVE_PROGRESS_TRACE": False,
-                    "start_smiq_cw": Mock(),
+                    "SAVE_RAW_CLICKS": False, "start_smiq_cw": Mock(),
+                    "MeasurementStorage": MeasurementStorage,
                 }
-                load_functions(path, {"prepare_measurement", "run_fun"}, namespace)
+                load_functions(path, {"prepare_measurement", "run_fun", "MEASUREMENT_STORAGE"}, namespace)
                 self.assertNotIn("run_fun", namespace)
                 options = {"MW_freq_array": [1.0], "sweeps": 3}
                 self.queue.current_script = {"pd": options}
                 self.queue.gated_counter = SimpleNamespace()
                 self.use_script(SimpleNamespace(nuclear=nuclear,
-                                                prepare_measurement=namespace["prepare_measurement"]))
+                                                prepare_measurement=namespace["prepare_measurement"],
+                                                MEASUREMENT_STORAGE=namespace["MEASUREMENT_STORAGE"]))
 
                 self.queue._start_user_script(self.abort)
 
