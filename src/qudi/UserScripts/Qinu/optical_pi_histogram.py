@@ -20,6 +20,7 @@ from collections import OrderedDict
 from pathlib import Path
 
 from qm import qua
+from qudi.logic.recording_storage import MeasurementStorage
 from qudi.hardware.OPX import program_container as pc
 from qudi.logic.transition_tracker_settings import SetupSnapshot
 from qudi.UserScripts.helpers import sequence_creation_helpers as sch
@@ -95,9 +96,9 @@ def settings(pdc=None):
     repetitions = 50_000
     nuclear.number_of_simultaneous_measurements = 1
     nuclear.queue.gated_counter.set_n_values(mcas=None, sm=1, n_values=repetitions)
-    nuclear.use_hist = True
-    nuclear.histogram_per_acquisition = True
-    nuclear.save_hist_timetags = True
+
+
+MEASUREMENT_STORAGE = MeasurementStorage(trace="external", histogram="acquisition", raw_timetags=True)
 
 
 def prepare_measurement(*, queue, **kwargs):
@@ -105,8 +106,7 @@ def prepare_measurement(*, queue, **kwargs):
     nuclear.capture_setup_parameters()
     # Run-local settings: keep the saved GUI defaults unchanged.
     values = nuclear.setup_parameters.to_dict()
-    values['measurement'].update(analyze_type='average', average_results=False,
-                                 save_trace_efficient=True, save_smartly=False, no_trace=False)
+    values['measurement'].update(analyze_type='average', average_results=False)
     values['ple_refocus'].update(do_ple_refocus_A1=True, lock_laser_to_wavemeter=True)
     values['confocal_refocus'].update(do_confocal_refocus_red=False, do_confocal_refocus_green=False)
     nuclear._setup_parameters = SetupSnapshot(values)

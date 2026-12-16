@@ -37,10 +37,10 @@ def _atomic_text(path, contents):
         temporary.unlink(missing_ok=True)
 
 
-def write_trace(directory, trace, analysis):
+def write_trace(directory, trace, analysis, *, block_id=None):
     """Write before publishing the reference; never retain the input array."""
     directory = Path(directory)
-    relative = Path("traces") / (uuid4().hex + ".npy")
+    relative = Path("traces") / ((block_id or uuid4().hex) + ".npy")
     target = directory / relative
     target.parent.mkdir(parents=True, exist_ok=True)
     temporary = target.with_suffix(".tmp")

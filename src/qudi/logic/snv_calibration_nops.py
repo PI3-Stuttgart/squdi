@@ -357,12 +357,13 @@ class SnVCalibration(NuclearOPs):
         return mcas
 
     def configure_ssr(self, options, sweeps, repetitions):
+        from qudi.logic.recording_storage import MeasurementStorage
         from qudi.logic.transition_tracker_settings import SetupSnapshot
         # Raw traces are required even when the tracker's normal saving mode omits them.
         values=self.setup_parameters.to_dict()
-        values['measurement'].update(save_trace_efficient=True,no_trace=False,
-            analyze_type='average',average_results=False)
+        values['measurement'].update(analyze_type='average',average_results=False)
         self._setup_parameters=SetupSnapshot(values)
+        MeasurementStorage(trace="external").apply(self)
         self.apply_measurement_settings()
         self.ssr_init_cut=bool(options.get('apply_init_cut',False))
         self.ssr_csr_cut=bool(options.get('apply_csr_cut',False))
@@ -444,15 +445,18 @@ class SnVCalibration(NuclearOPs):
         self.number_of_simultaneous_measurements = 1
         self.expected_rows = sweeps*len(powers)
         self.ret_mcas = self.optical_sequence
-        self.save_trace_efficient = True
-        self.use_hist = True
+        from qudi.logic.recording_storage import MeasurementStorage
         self.optical_histogram_window_ns=(float(options.get('histogram_start_ns',220.)),float(options.get('histogram_stop_ns',245.)))
         if (self.optical_readout_source=='histogram' and
                 (not np.isfinite(self.optical_histogram_window_ns).all() or
                  not 0<=self.optical_histogram_window_ns[0]<self.optical_histogram_window_ns[1])):
             raise ValueError('Histogram window must have 0 <= start < stop (ns after trigger)')
-        self.save_hist_timetags=self.optical_readout_source=='histogram'
-        self.histogram_per_acquisition=self.save_hist_timetags
+        record_shots = self.optical_readout_source == "histogram"
+        MeasurementStorage(
+            trace="external", histogram="acquisition" if record_shots else "run",
+            raw_timetags=record_shots,
+        ).apply(self)
+        self.apply_measurement_settings()
         if timing_only:
             self.ana_trace.analyze_sequence = [['result', '>', 0, 1, 0, 1]]
         else:

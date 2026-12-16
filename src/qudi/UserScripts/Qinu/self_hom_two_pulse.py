@@ -7,11 +7,8 @@ The optical envelope is fixed across spacings; waiting for CRC remains variable.
 Save online candidate pairs, optional raw clicks, or both. Closed raw blocks
 remain compatible with the original raw-data analysis notebook.
 """
-import json
-import time
 from collections import OrderedDict
 from pathlib import Path
-from uuid import uuid4
 
 import numpy as np
 import qudi.hardware.OPX.program_container as pc
@@ -19,9 +16,8 @@ import qudi.UserScripts.helpers.sequence_creation_helpers as sch
 import qudi.UserScripts.helpers.snippets_awg_OPX as sna
 from qm import qua
 from qm.qua import for_each_, infinite_loop_
-from qudi.logic.deferred_recordings import atomic_json
+from qudi.logic.recording_storage import MeasurementStorage, finish_hom_recording, start_hom_recording
 from qudi.logic.NuclearOPs import NuclearOPs
-from qudi.logic.qudip_enhanced.data_handling import PlotData
 from qudi.logic.transition_tracker_settings import (
     OPTICAL_REFERENCE_LEAD_NS,
     SetupSnapshot,
@@ -102,10 +98,7 @@ class SelfHOM(NuclearOPs):
         channels = detectors + [reference, begin, end]
         if len(set(channels)) != 5:
             raise ValueError('TimeTagger channels 1/3, histogram reference and gate markers must be distinct.')
-        directory = Path(self.save_dir)/'hom_raw'
-        directory.mkdir(parents=True, exist_ok=True)
-        filename = directory/(uuid4().hex+'.ttbin')
-        metadata = dict(status='recording', format='self-hom-raw', conversion_status='pending', detector_channels=detectors,
+        metadata = dict(format='self-hom-raw', detector_channels=detectors,
                         reference_channel=reference, begin_channel=begin, end_channel=end,
                         pulse_spacing_ns=float(self.current_iterator_df['pulse_spacing_ppg'].iloc[0]),
                         interferometer_delay_ns=INTERFEROMETER_DELAY_NS,
@@ -120,77 +113,25 @@ class SelfHOM(NuclearOPs):
                         aom_gates_ns=hom_aom_gates(self.setup_parameters.optical_pi_pulse,
                                                    metadata['pulse_spacing_ns']),
                         timing_snapshot=self.setup_parameters.to_dict()['digital_delays'])
-        online=SAVE_ONLINE_PAIRS
-        raw=SAVE_RAW_CLICKS
-        if not online and not raw:raise ValueError('Enable SAVE_ONLINE_PAIRS or SAVE_RAW_CLICKS')
-        self._hom_raw_active=False;self._hom_pairs_active=False
-        if not hasattr(self,'_hom_invalid_streak'):self._hom_invalid_streak=0
-        self._hom_pair_file=Path(self.save_dir)/'hom_pairs'/(filename.stem+'.npz')
-        metadata.update(save_online_pairs=online,save_raw_clicks=raw)
-        if raw:atomic_json(filename.with_suffix('.json'),metadata)
-        try:
-            if online:
-                expected=REPETITIONS_PER_BLOCK if ACQUISITION_MODE in {'signal','delay_scan'} else CALIBRATION_REPETITIONS
-                self._histogram_logic.histogram_session('pairs_start',self._histogram_owner_token,
-                    options=dict(detector_channels=detectors,reference_channel=reference,
-                        begin_channel=begin,end_channel=end,expected_shots=expected,
-                        max_attempt_offset=PAIR_MAX_ATTEMPT_OFFSET,arrival_range_ns=PAIR_ARRIVAL_RANGE_NS,
-                        histogram_bin_ns=PAIR_HISTOGRAM_BIN_NS,max_clicks_per_attempt=PAIR_MAX_CLICKS_PER_ATTEMPT,
-                        max_pairs=PAIR_MAX_RECORDS_PER_BLOCK))
-                self._hom_pairs_active=True
-            if raw:
-                self._histogram_logic.histogram_session('tags_start', self._histogram_owner_token,
-                                                       filename=str(filename), channels=channels)
-                self._hom_raw_active=True
-        except Exception:
-            if self._hom_pairs_active:
-                self._histogram_logic.histogram_session('pairs_stop',self._histogram_owner_token)
-                self._hom_pairs_active=False
-            raise
-        return filename, metadata, time.monotonic()
+        pairs = None
+        if SAVE_ONLINE_PAIRS:
+            expected = (REPETITIONS_PER_BLOCK if ACQUISITION_MODE in {'signal', 'delay_scan'}
+                        else CALIBRATION_REPETITIONS)
+            pairs = dict(expected_shots=expected, max_attempt_offset=PAIR_MAX_ATTEMPT_OFFSET,
+                         arrival_range_ns=PAIR_ARRIVAL_RANGE_NS,
+                         histogram_bin_ns=PAIR_HISTOGRAM_BIN_NS,
+                         max_clicks_per_attempt=PAIR_MAX_CLICKS_PER_ATTEMPT,
+                         max_pairs=PAIR_MAX_RECORDS_PER_BLOCK)
+        return start_hom_recording(self, metadata, detectors, reference, begin, end,
+                                   raw=SAVE_RAW_CLICKS, pairs=pairs)
 
     def finish_shot_histogram(self, recording, complete):
-        if recording is None:
-            return
-        filename, metadata, started = recording
-        engine=None
-        try:
-            if getattr(self,'_hom_pairs_active',False):
-                engine=self._histogram_logic.histogram_session('pairs_stop',self._histogram_owner_token)
-                self._hom_pairs_active=False
-        finally:
-            if getattr(self,'_hom_raw_active',True):
-                self._histogram_logic.histogram_session('tags_stop', self._histogram_owner_token)
-                self._hom_raw_active=False
-        metadata.update(status='complete' if complete else 'interrupted',
-                        duration_s=time.monotonic()-started,
-                        conversion_status='pending' if complete else 'not_eligible')
-        if complete:
-            metadata['expected_shots']=int(np.asarray(self.ana_trace.trace).size)
-        # Publishing complete is the commit point: the writer is closed and all
-        # information required for offline validation is saved. No raw readback.
-        if metadata.get('save_raw_clicks',True):atomic_json(filename.with_suffix('.json'),metadata)
-        if engine is not None:
-            pair_meta=engine.finish(self._hom_pair_file,metadata,complete)
-            atomic_json(self._hom_pair_file.with_suffix('.json'),pair_meta)
-            if complete and pair_meta['status']!='complete':
-                self._hom_invalid_streak+=1
-                message=f"Online HOM block excluded ({self._hom_pair_file.name}): {pair_meta.get('error')}"
-                # Keep conservative rejection: do not relabel the uncertain prefix
-                # as valid or continue matching across the lost reference stream.
-                recoverable=(engine.error is not None and engine.error.startswith('TimeTagger error/overflow/missed events'))
-                if (CONTINUE_AFTER_INVALID_PAIR_BLOCK and recoverable
-                        and self._hom_invalid_streak<MAX_CONSECUTIVE_INVALID_PAIR_BLOCKS):
-                    self.queue.log.warning(message+'; starting next block with fresh attempt assignment')
-                else:
-                    raise RuntimeError(message)
-            elif complete:
-                self._hom_invalid_streak=0
+        finish_hom_recording(self, recording, complete,
+                             skip_stream_errors=CONTINUE_AFTER_INVALID_PAIR_BLOCK,
+                             error_limit=MAX_CONSECUTIVE_INVALID_PAIR_BLOCKS)
 
 
-nuclear = SelfHOM()
-nuclear.make_save_location_params(script_path=__file__, folder='F:/Data/NuclearOps', sub_folder_kw='UserScripts')
-nuclear.pld = PlotData(title='Self HOM acquisition', gui=True)
+nuclear = sch.create_nuclear(__file__, measurement=SelfHOM(), title='Self HOM acquisition')
 nuclear.file_notes = 'CRC APD2 (OPX SPCM1); online HOM candidate pairs on channels 1/3; optional raw clicks.'
 meas_code = Path(__file__).read_text(encoding='utf-8')
 
@@ -298,9 +239,6 @@ def settings(pdc=None):
     collection_end = hom_collection_end_ns(nuclear.setup_parameters.optical_pi_pulse)
     nuclear.analyze_type = 'average'
     nuclear.progress_only_counter = True
-    nuclear.no_trace = not SAVE_PROGRESS_TRACE
-    nuclear.omit_progress_trace = not SAVE_PROGRESS_TRACE
-    nuclear.save_trace_efficient = True
     nuclear.parameters = OrderedDict([
         ('sweeps', (range(SWEEPS if ACQUISITION_MODE in {'signal','delay_scan'} else CALIBRATION_SWEEPS), 'slow')),
         ('pulse_spacing_ppg', (PULSE_SPACINGS_NS, 'slow')),
@@ -313,11 +251,15 @@ def settings(pdc=None):
     ])
     nuclear.number_of_simultaneous_measurements = 1
     nuclear.queue.gated_counter.set_n_values(mcas=None, sm=1, n_values=REPETITIONS_PER_BLOCK if ACQUISITION_MODE in {'signal','delay_scan'} else CALIBRATION_REPETITIONS)
-    nuclear.use_hist = True
-    nuclear.save_hist_timetags = True
     nuclear.file_notes = (f'CRC APD2 (OPX SPCM1); HOM TimeTagger channels 1/3; '
                           f'electron initialization and final SSR={USE_SPIN_PREP_AND_PROBES}; '
                           f'online pairs={SAVE_ONLINE_PAIRS}; raw clicks={SAVE_RAW_CLICKS}.')
+
+
+MEASUREMENT_STORAGE = MeasurementStorage(
+    trace="external" if SAVE_PROGRESS_TRACE else "summary",
+    histogram="run", raw_timetags=SAVE_RAW_CLICKS,
+)
 
 
 def prepare_measurement(*, queue, **kwargs):
@@ -326,8 +268,7 @@ def prepare_measurement(*, queue, **kwargs):
     snapshot = nuclear.capture_setup_parameters().to_dict()
     snapshot['optical_pi_pulse']['pulse_shape_ppg'] = 'two_gaussians'
     snapshot['optical_pi_pulse']['pulse_spacing_ppg'] = PULSE_SPACINGS_NS[0]
-    snapshot['measurement'].update(analyze_type='average', average_results=False,
-                                   no_trace=not SAVE_PROGRESS_TRACE, save_trace_efficient=True, save_smartly=False)
+    snapshot['measurement'].update(analyze_type='average', average_results=False)
     nuclear._setup_parameters = SetupSnapshot(snapshot)  # Run-local; tracker is unchanged.
     nuclear.queue.gated_counter.readout_duration = 1e6
     nuclear.hashed = False

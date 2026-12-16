@@ -127,16 +127,18 @@ def file_notes_frequencies():
         out += "{}\t{}\n".format(t.name, t.current_frequency)
     return out[:-1]
 
-def create_nuclear(script_path):
-    reload(qudi.logic.NuclearOPs)
+def create_nuclear(script_path, *, measurement=None, title=None):
+    if measurement is None:
+        reload(qudi.logic.NuclearOPs)
+        measurement = qudi.logic.NuclearOPs.NuclearOPs()
     if not os.path.isfile(script_path):
         raise Exception('Error: ', script_path)
-    nuclear = qudi.logic.NuclearOPs.NuclearOPs()#TODO fill config here
+    nuclear = measurement
     nuclear.make_save_location_params(script_path=script_path,
                                       folder= r"F:/Data/NuclearOps",
                                       sub_folder_kw="UserScripts")
     nuclear_name = "NuclearOPs{}_{}".format(nuclear.file_name, datetime.datetime.strftime(nuclear.date_of_creation, nuclear.__TITLE_DATE_FORMAT__))
-    nuclear.pld = data_handling.PlotData(title=nuclear_name, gui=True)
+    nuclear.pld = data_handling.PlotData(title=title or nuclear_name, gui=True)
     nuclear.file_notes = ''#TODO get transition tracker here... file_notes_frequencies()
     #setattr(pi3d, nuclear_name, nuclear)##todo
     return nuclear

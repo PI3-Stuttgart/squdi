@@ -9,6 +9,7 @@ import os
 from collections import OrderedDict
 
 import numpy as np
+from qudi.logic.recording_storage import MeasurementStorage
 import qudi.hardware.OPX.program_container as pc
 import qudi.UserScripts.helpers.sequence_creation_helpers as sch
 import qudi.UserScripts.helpers.shared as ush
@@ -157,7 +158,6 @@ def settings(pdc=None):
             ("Init_state", (prepared_states, "slow")),
         )
     )
-    nuclear.save_trace_efficient = True
     nuclear.file_notes = (
         "Two-readout calibration, with optical transition selection instead of a microwave pi pulse. "
         "All states and durations are saved per acquisition; actual scan lists are in meas_code.py. "
@@ -179,6 +179,9 @@ def settings(pdc=None):
         n_values=(nuclear.number_of_simultaneous_measurements
                   * nr_repeating_intergration * sum(step[3] for step in ana_seq)),
     )
+
+
+MEASUREMENT_STORAGE = MeasurementStorage(trace="external")
 
 
 def prepare_measurement(*, queue, **kwargs):

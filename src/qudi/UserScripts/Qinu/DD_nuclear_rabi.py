@@ -9,6 +9,7 @@ from collections import OrderedDict
 from pathlib import Path
 
 import numpy as np
+from qudi.logic.recording_storage import MeasurementStorage
 import qudi.hardware.OPX.program_container as pc
 import qudi.UserScripts.helpers.sequence_creation_helpers as sch
 import qudi.UserScripts.helpers.snippets_awg_OPX as sna
@@ -99,6 +100,9 @@ def settings(pdc=None):
     nuclear.number_of_simultaneous_measurements = len(tau_array)
     nuclear.queue.gated_counter.set_n_values(
         mcas=None, sm=1, n_values=len(tau_array) * repetitions * len(ana_seq))
+
+
+MEASUREMENT_STORAGE = MeasurementStorage()
 
 
 def prepare_measurement(*, queue, **kwargs):

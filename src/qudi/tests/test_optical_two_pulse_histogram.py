@@ -25,9 +25,14 @@ class OpticalPairTests(unittest.TestCase):
  def test_no_mw_and_exact_optical_spacing(self):
   path=integration.ROOT/'UserScripts/Qinu/optical_two_pulse_histogram.py'
   tree=ast.parse(path.read_text(encoding='utf-8'))
-  functions=[n for n in tree.body if isinstance(n,ast.FunctionDef)]
+  functions = [n for n in tree.body if isinstance(n, ast.FunctionDef) or
+               (isinstance(n, ast.Assign) and any(
+                   isinstance(target, ast.Name) and target.id == "MEASUREMENT_STORAGE"
+                   for target in n.targets))]
+  from qudi.logic.recording_storage import MeasurementStorage
   scope=dict(qua=qua,pc=pc,sna=integration.sna,NuclearOpsOPXUtils=NuclearOpsOPXUtils,
-             for_each_=qua.for_each_,infinite_loop_=qua.infinite_loop_,OrderedDict=OrderedDict)
+             for_each_=qua.for_each_,infinite_loop_=qua.infinite_loop_,OrderedDict=OrderedDict,
+             MeasurementStorage=MeasurementStorage)
   exec(compile(ast.Module(body=functions,type_ignores=[]),str(path),'exec'),scope)
   with tempfile.TemporaryDirectory() as folder:
    store=integration.SetupParameterStore(Path(folder)/'settings.json')
@@ -66,6 +71,7 @@ class OpticalPairTests(unittest.TestCase):
    settings_nuclear=NS(setup_parameters=snapshot,queue=NS(gated_counter=NS(set_n_values=Mock())))
    scope.update(nuclear=settings_nuclear,sch=NS(settings=Mock()),meas_code='')
    scope['settings']()
+   scope['MEASUREMENT_STORAGE'].apply(settings_nuclear)
    self.assertEqual(settings_nuclear.parameters['init_state'],(['e1'],'slow'))
    self.assertTrue(settings_nuclear.use_hist)
    self.assertTrue(settings_nuclear.save_hist_timetags)

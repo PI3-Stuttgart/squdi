@@ -11,12 +11,21 @@ from scipy.optimize import least_squares
 from scipy.stats import exponnorm
 
 
-def prepare_raw_recordings(*args,**kwargs):
-    """Portable entry point for analysis-only environments and calibration loaders."""
+def recording_io():
+    """Load the shared reader from an analysis-only environment."""
     import importlib.util
     spec=importlib.util.spec_from_file_location('hom_deferred_recordings',Path(__file__).with_name('deferred_recordings.py'))
     module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
-    return module.prepare_recordings(*args,kind='hom',**kwargs)
+    return module
+
+
+def prepare_raw_recordings(*args, **kwargs):
+    """Portable entry point for analysis-only environments and calibration loaders."""
+    return recording_io().prepare_recordings(*args, kind='hom', **kwargs)
+
+
+def raw_hom_archives(run):
+    return sorted(recording_io().recording_directory(run, 'hom').glob('*.npz'))
 
 
 def cached_analyse_run(data_dir, *, cache_dir, source_files, **kwargs):
@@ -216,9 +225,10 @@ def compact_recording(filename, metadata, expected_shots=None, reader_factory=No
 
 def find_run(path):
     path = Path(path)
-    if (path/'hom_raw').is_dir():
+    directory = recording_io().recording_directory
+    if directory(path, 'hom').is_dir():
         return path
-    candidates = sorted(p for p in path.glob('*') if (p/'hom_raw').is_dir())
+    candidates = sorted(p for p in path.glob('*') if directory(p, 'hom').is_dir())
     if not candidates:
         raise FileNotFoundError(f'No self-HOM run with hom_raw data found under {path}. Run self_hom_two_pulse.py first.')
     return candidates[-1]
@@ -301,7 +311,7 @@ def analyse_run(data_dir, *, interferometer_delay_ns=56., bin_width_ns=.5,
             mode='signal',power_nw=optical_power_nw)
         files=conversion_report['files']
     else:
-        files=sorted((root/'hom_raw').glob('*.npz'))
+        files=raw_hom_archives(root)
     records = []
     for filename in files:
         with np.load(filename, allow_pickle=False) as archive:
@@ -624,7 +634,8 @@ def wide_coincidences(result, max_delay_ns=6000., bin_ns=4., selection='all', ca
         raise ValueError("selection must be 'all' or 'middle'")
     if max_delay_ns <= 0 or bin_ns <= 0:
         raise ValueError('Use positive wide-histogram range and bin width.')
-    files=[Path(p) for p in result.get('source_files',sorted((result['data_dir']/'hom_raw').glob('*.npz')))]
+    files=[Path(p) for p in (result['source_files'] if 'source_files' in result
+                            else raw_hom_archives(result['data_dir']))]
     cache_file=None
     if cache_dir is not None:
         import hashlib

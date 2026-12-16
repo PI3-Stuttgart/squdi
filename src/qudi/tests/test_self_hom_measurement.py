@@ -36,6 +36,9 @@ class MeasurementTests(unittest.TestCase):
             queue=NS(gated_counter=NS())
             scope.update(nuclear=owner,settings=Mock(),SetupSnapshot=SetupSnapshot)
             scope['prepare_measurement'](queue=queue)
+            owner.setup_parameters = owner._setup_parameters
+            from qudi.logic.recording_storage import MeasurementStorage
+            MeasurementStorage(trace="summary").apply(owner)
             self.assertTrue(owner._setup_parameters.measurement.no_trace)
             self.assertTrue(owner._setup_parameters.measurement.save_trace_efficient)
             owner.run.assert_not_called()
@@ -72,10 +75,9 @@ class MeasurementTests(unittest.TestCase):
                    PAIR_MAX_ATTEMPT_OFFSET=20,PAIR_ARRIVAL_RANGE_NS=(0.,800.),
                    PAIR_HISTOGRAM_BIN_NS=.2,PAIR_MAX_CLICKS_PER_ATTEMPT=256,
                    PAIR_MAX_RECORDS_PER_BLOCK=2000000)
-        import time
-        from uuid import uuid4
-        from qudi.logic.deferred_recordings import atomic_json
-        scope.update(time=time,uuid4=uuid4,compact_recording=Mock(),atomic_json=atomic_json)
+        from qudi.logic.recording_storage import finish_hom_recording, start_hom_recording
+        scope.update(finish_hom_recording=finish_hom_recording,
+                     start_hom_recording=start_hom_recording)
         exec(compile(ast.Module(body=body,type_ignores=[]),str(path),'exec'),scope)
         return scope
 
@@ -159,7 +161,7 @@ class MeasurementTests(unittest.TestCase):
             self.assertEqual(session.call_args.kwargs['channels'],[1,3,8,5,4])
             recorder.finish_shot_histogram(recording,False)
             self.assertEqual(json.loads(recording[0].with_suffix('.json').read_text())['status'],'interrupted')
-            scope['compact_recording'].assert_not_called()
+            self.assertFalse(recording[0].with_suffix('.npz').exists())
             recorder.ana_trace=NS(trace=np.zeros(7))
             recorder.finish_shot_histogram(recording,True)
             meta=json.loads(recording[0].with_suffix('.json').read_text())
@@ -167,7 +169,7 @@ class MeasurementTests(unittest.TestCase):
             self.assertEqual(meta['expected_shots'],7)
             self.assertEqual(meta['conversion_status'],'pending')
             self.assertEqual(meta['aom_gates_ns'], [[0, 136]])
-            scope['compact_recording'].assert_not_called()
+            self.assertFalse(recording[0].with_suffix('.npz').exists())
 
 
     def test_online_only_and_simultaneous_raw_recording_publish_compact_block(self):
