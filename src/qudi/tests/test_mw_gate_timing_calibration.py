@@ -146,9 +146,11 @@ class GateTimingTests(unittest.TestCase):
         dock.controls['amplitude_percent'].setValue(94)
         dock.start.click();self.assertEqual(q.q.qsize(),1)
         module=q.q.queue[0]['module_name'];self.addCleanup(integration.sys.modules.pop,module,None)
-        with patch.object(SnVCalibration,'start_calibration') as start:
-            q.mainloop_handler();start.assert_called_once()
-            self.assertEqual(start.call_args.kwargs['amplitude_percent'],94)
+        with patch.object(SnVCalibration, "configure") as configure, patch.object(SnVCalibration, "run") as run:
+            q.mainloop_handler()
+            configure.assert_called_once()
+            run.assert_called_once_with(q.thread.stop_request)
+            self.assertEqual(configure.call_args.kwargs['amplitude_percent'],94)
         q.finish_measurement()
         curves=summarize_mw_gate_timings(data());selected=select_mw_gate_timings(curves)
         dock.update_result(dict(kind='mw_gate',status='Saved actual times: pi/2 108 ns, pi 224 ns',gate_curves=curves,gate_selected=selected))

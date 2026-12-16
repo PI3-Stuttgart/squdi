@@ -35,9 +35,10 @@ class MeasurementTests(unittest.TestCase):
             owner=Mock();owner.capture_setup_parameters.return_value=snapshot
             queue=NS(gated_counter=NS())
             scope.update(nuclear=owner,settings=Mock(),SetupSnapshot=SetupSnapshot)
-            scope['run_fun'](object(),queue=queue)
+            scope['prepare_measurement'](queue=queue)
             self.assertTrue(owner._setup_parameters.measurement.no_trace)
             self.assertTrue(owner._setup_parameters.measurement.save_trace_efficient)
+            owner.run.assert_not_called()
 
     def test_marker_summary_uses_numpy_and_preserves_all_attempts(self):
         scope=self.scope();owner=scope['SelfHOM']()

@@ -149,10 +149,12 @@ class SSRTests(unittest.TestCase):
         dock.init_cut.setChecked(True);dock.csr_cut.setChecked(True);dock.ple_refocus.setChecked(False)
         dock.start.click();self.assertEqual(queue.q.qsize(),1)
         module=queue.q.queue[0]['module_name'];self.addCleanup(integration.sys.modules.pop,module,None)
-        with patch.object(SnVCalibration,'start_calibration') as start:
-            queue.mainloop_handler();start.assert_called_once()
-            self.assertTrue(start.call_args.kwargs['apply_init_cut'])
-            self.assertFalse(start.call_args.kwargs['do_ple_refocus_A1'])
+        with patch.object(SnVCalibration, "configure") as configure, patch.object(SnVCalibration, "run") as run:
+            queue.mainloop_handler()
+            configure.assert_called_once()
+            run.assert_called_once_with(queue.thread.stop_request)
+            self.assertTrue(configure.call_args.kwargs['apply_init_cut'])
+            self.assertFalse(configure.call_args.kwargs['do_ple_refocus_A1'])
         queue.finish_measurement()
         dock.update_result(dict(kind='ssr',ssr_results=summarize_ssr(samples(),self.settings),status='Calibration saved'))
         self.assertIn('87.50',dock.summary.item(0,3).text())

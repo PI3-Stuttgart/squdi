@@ -531,9 +531,11 @@ class OpticalPowerTests(unittest.TestCase):
         self.assertEqual(queue.q.qsize(),1)
         module_name=queue.q.queue[0]['module_name']
         self.addCleanup(integration.sys.modules.pop,module_name,None)
-        with patch.object(SnVCalibration,'start_calibration') as start:
-            queue.mainloop_handler();start.assert_called_once()
-            self.assertTrue(start.call_args.kwargs['use_calibrated_limits'])
+        with patch.object(SnVCalibration, "configure") as configure, patch.object(SnVCalibration, "run") as run:
+            queue.mainloop_handler()
+            configure.assert_called_once()
+            run.assert_called_once_with(queue.thread.stop_request)
+            self.assertTrue(configure.call_args.kwargs['use_calibrated_limits'])
         queue.finish_measurement()
 
 if __name__=='__main__':unittest.main()

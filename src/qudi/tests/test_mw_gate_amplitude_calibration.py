@@ -124,7 +124,10 @@ class FineAmplitudeTests(unittest.TestCase):
         self.assertTrue(dock.fine_after.isChecked())
         dock.fine_start.click();self.assertEqual(q.q.qsize(),1)
         module=q.q.queue[0]['module_name'];self.addCleanup(integration.sys.modules.pop,module,None)
-        with patch.object(SnVCalibration,'start_calibration') as start:q.mainloop_handler();start.assert_called_once()
+        with patch.object(SnVCalibration, "configure") as configure, patch.object(SnVCalibration, "run") as run:
+            q.mainloop_handler()
+            configure.assert_called_once()
+            run.assert_called_once_with(q.thread.stop_request)
         q.finish_measurement()
         curves=summarize_mw_gate_amplitudes(n.fine_gate_frame());selected=select_mw_gate_amplitudes(curves)
         tracker.save_mw_gate_amplitude_calibration(dict(selected=selected))

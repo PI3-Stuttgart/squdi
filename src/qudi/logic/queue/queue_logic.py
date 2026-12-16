@@ -512,8 +512,12 @@ class queue_logic(GenericLogic):
         """
 
     def start_next_measurement(self) -> bool:
-        """Pop the next queued task and call its ``run_fun`` entry point."""
-        if self._shutting_down:
+        """Pop the next queued task and start it through the scheduler."""
+        if self._shutting_down or hasattr(self, "current_script"):
+            return False
+
+        stop_request = self.thread.stop_request if self.thread is not None else multiprocess.Event()
+        if stop_request.is_set():
             return False
 
         try:
@@ -521,8 +525,6 @@ class queue_logic(GenericLogic):
         except Empty:
             return False
 
-        stop_request = self.thread.stop_request if self.thread is not None else multiprocess.Event()
-        stop_request.clear()  # this is necessary although it shouldn't be.
         self._report_calibration_queue_status(self.current_script, "Starting calibration")
         self.acquisition_progress.emit(dict(phase="preparing", completed=0, total=0))
         self.log.info(
@@ -531,14 +533,37 @@ class queue_logic(GenericLogic):
                 stop_request.is_set(),
             )
         )
-        # Refresh pulse helpers at execution time without recreating the GUI
-        # that an unchanged userscript already constructed when queued.
-        module = self.reload_user_script(self.current_script)
-        module.run_fun(stop_request, queue=self, **self.current_script["pd"])  ## Creates a nuclear and runs it.!!!
+        self._start_user_script(stop_request)
         print("entering waiting loop in queue...")
 
         ### Here the queue should wait for the measurement to be finished...# TODO signal replacement for the future...
         return True
+
+    def _start_user_script(self, stop_request) -> None:
+        """Start the configured module.nuclear, or dispatch a legacy userscript.
+
+        A prepare_measurement hook accepts the queue and task options. It must
+        configure module.nuclear without starting its measurement worker.
+        """
+        if stop_request.is_set():
+            return
+        script = self.current_script
+        module = self.reload_user_script(script)
+        if stop_request.is_set():
+            return
+
+        prepare = getattr(module, "prepare_measurement", None)
+        legacy_run = getattr(module, "run_fun", None)
+        if callable(prepare):
+            prepare(queue=self, **script["pd"])
+            if not stop_request.is_set():
+                module.nuclear.run(stop_request)
+        elif callable(legacy_run):
+            legacy_run(stop_request, queue=self, **script["pd"])
+        else:
+            raise AttributeError(
+                f"Userscript {module.__name__!r} must define prepare_measurement(...) or run_fun(...)."
+            )
 
     def wait_for_a_measurement(self) -> None:
         """
@@ -600,8 +625,7 @@ class queue_logic(GenericLogic):
                         self.thread.stop_request.is_set(),
                     )
                 )
-                module = self.reload_user_script(self.current_script)
-                module.run_fun(self.thread.stop_request, queue=self, **self.current_script["pd"])  ## Creates a nuclear and runs it.!!!
+                self._start_user_script(self.thread.stop_request)
                 print("entering waiting loop in queue...")
 
                 ### Here the queue should wait for the measurement to be finished...# TODO signal replacement for the future...
@@ -886,10 +910,6 @@ class queue_logic(GenericLogic):
         module = imp.load_source(module_name, script_path)
         script["source_mtime_ns"] = current_mtime_ns
 
-        if not hasattr(module, "run_fun"):
-            raise AttributeError(
-                "Userscript '{}' does not define run_fun(...)".format(script_path)
-            )
         self.log.info("Reloaded userscript from disk: {}".format(script_path))
         return module
 

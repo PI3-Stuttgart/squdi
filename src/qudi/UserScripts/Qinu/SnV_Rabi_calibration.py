@@ -5,6 +5,5 @@ from qudi.UserScripts.helpers import snippets_awg_OPX as sna
 nuclear = SnVCalibration("rabi", __file__)
 
 
-def run_fun(abort, **kwargs):
-    queue = kwargs.pop("queue")
-    nuclear.start_calibration(abort, queue, **kwargs)
+def prepare_measurement(*, queue, **options):
+    nuclear.configure(queue, **options)

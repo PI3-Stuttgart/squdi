@@ -257,10 +257,12 @@ class IntegrationTests(unittest.TestCase):
         self.assertEqual(queue.script_queue[0].pd["durations_ns"], list(range(20, 2001, 20)))
         module_name = queue.q.queue[0]["module_name"]
         self.addCleanup(sys.modules.pop, module_name, None)
-        with patch.object(SnVCalibration, "start_calibration") as start:
+        with patch.object(SnVCalibration, "configure") as configure, patch.object(SnVCalibration, "run") as run:
             queue.mainloop_handler()
+            configure.assert_called_once()
+            run.assert_called_once_with(queue.thread.stop_request)
             start.assert_called_once()
-            self.assertEqual(start.call_args.kwargs["amplitudes_percent"], [20, 40, 60, 80, 100])
+            self.assertEqual(configure.call_args.kwargs["amplitudes_percent"], [20, 40, 60, 80, 100])
         self.app.processEvents()
         self.assertIn("Starting", dock.status.text())
         queue.finish_measurement()

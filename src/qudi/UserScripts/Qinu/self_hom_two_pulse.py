@@ -320,8 +320,8 @@ def settings(pdc=None):
                           f'online pairs={SAVE_ONLINE_PAIRS}; raw clicks={SAVE_RAW_CLICKS}.')
 
 
-def run_fun(abort, **kwargs):
-    nuclear.queue = kwargs['queue']
+def prepare_measurement(*, queue, **kwargs):
+    nuclear.queue = queue
     nuclear._hom_invalid_streak=0
     snapshot = nuclear.capture_setup_parameters().to_dict()
     snapshot['optical_pi_pulse']['pulse_shape_ppg'] = 'two_gaussians'
@@ -333,4 +333,3 @@ def run_fun(abort, **kwargs):
     nuclear.hashed = False
     nuclear.debug_mode = False
     settings()
-    nuclear.run(abort)

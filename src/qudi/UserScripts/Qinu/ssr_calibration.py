@@ -116,10 +116,9 @@ def settings(pdc=None):
         n_values=REPETITIONS_PER_POINT * sum(step[3] for step in analyze_sequence))
 
 
-def run_fun(abort, **kwargs):
-    nuclear.queue = kwargs["queue"]
+def prepare_measurement(*, queue, **kwargs):
+    nuclear.queue = queue
     nuclear.capture_setup_parameters()
     nuclear.hashed = False
     nuclear.debug_mode = False
     settings()
-    nuclear.run(abort)

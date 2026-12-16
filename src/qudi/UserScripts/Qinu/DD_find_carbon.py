@@ -119,11 +119,10 @@ def settings(pdc=None):
         mcas=None, sm=1, n_values=len(T_wait_array) * repetitions * len(ana_seq))
 
 
-def run_fun(abort, **kwargs):
-    nuclear.queue = kwargs["queue"]
+def prepare_measurement(*, queue, **kwargs):
+    nuclear.queue = queue
     nuclear.capture_setup_parameters()
     nuclear.queue.gated_counter.readout_duration = 1e6
     nuclear.hashed = False
     nuclear.debug_mode = False
     settings()
-    nuclear.run(abort)

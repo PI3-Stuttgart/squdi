@@ -100,8 +100,8 @@ def settings(pdc=None):
     nuclear.save_hist_timetags = True
 
 
-def run_fun(abort, **kwargs):
-    nuclear.queue = kwargs['queue']
+def prepare_measurement(*, queue, **kwargs):
+    nuclear.queue = queue
     nuclear.capture_setup_parameters()
     # Run-local settings: keep the saved GUI defaults unchanged.
     values = nuclear.setup_parameters.to_dict()
@@ -114,4 +114,3 @@ def run_fun(abort, **kwargs):
     nuclear.hashed = False
     nuclear.debug_mode = False
     settings()
-    nuclear.run(abort)

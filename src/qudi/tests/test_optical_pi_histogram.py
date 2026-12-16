@@ -321,7 +321,7 @@ class OpticalHistogramTests(unittest.TestCase):
         scope = script_functions(nuclear=nuclear, sch=SimpleNamespace(settings=configure),
                                  SetupSnapshot=SetupSnapshot,
                                  meas_code='')
-        scope['run_fun'](threading.Event(), queue=nuclear.queue)
+        scope['prepare_measurement'](queue=nuclear.queue)
         self.assertTrue(nuclear.do_ple_refocus_A1)
         self.assertTrue(nuclear.lock_laser_to_wavemeter)
         self.assertFalse(nuclear.do_confocal_refocus_red)
@@ -329,7 +329,7 @@ class OpticalHistogramTests(unittest.TestCase):
         self.assertEqual(snapshot.measurement.analyze_type, 'consecutive')
         self.assertFalse(snapshot.ple_refocus.do_ple_refocus_A1)
         self.assertTrue(snapshot.confocal_refocus.do_confocal_refocus_red)
-        nuclear.run.assert_called_once()
+        nuclear.run.assert_not_called()
 
 
 if __name__ == '__main__':

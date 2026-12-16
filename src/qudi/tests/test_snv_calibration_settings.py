@@ -248,8 +248,15 @@ class SettingsTests(unittest.TestCase):
                 for node in ast.walk(tree):
                     if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == "sna":
                         self.assertFalse(node.attr.endswith("_PARAMS") or node.attr.startswith("GENERAL_POWER"))
-                if 'nuclear.queue = kwargs["queue"]' in text:
-                    self.assertLess(text.index("nuclear.capture_setup_parameters()"), text.index("settings()", text.index("def run_fun")))
+                prepare = next(node for node in tree.body if isinstance(node, ast.FunctionDef)
+                               and node.name == "prepare_measurement")
+                calls = [node.func for node in ast.walk(prepare) if isinstance(node, ast.Call)]
+                settings_call = next((call for call in calls if isinstance(call, ast.Name)
+                                      and call.id == "settings"), None)
+                if settings_call is not None:
+                    capture = next(call for call in calls if isinstance(call, ast.Attribute)
+                                   and call.attr == "capture_setup_parameters")
+                    self.assertLess(capture.lineno, settings_call.lineno)
 
     def test_qinu_power_setup_is_outside_repeating_qua_loops(self):
         paths = list((ROOT / "UserScripts/Qinu").glob("*.py")) + [ROOT / "logic/snv_calibration_nops.py"]

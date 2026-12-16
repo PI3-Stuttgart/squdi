@@ -143,13 +143,10 @@ def settings(pdc={}):
 
 
 
-def run_fun(abort, **kwargs):
-    print(1, "Nuclear started!!!")
-    nuclear.queue = kwargs["queue"]
+def prepare_measurement(*, queue, **kwargs):
+    nuclear.queue = queue
     nuclear.capture_setup_parameters()
     nuclear.queue.gated_counter.readout_duration = 1 * 1e6
     nuclear.hashed = False
     nuclear.debug_mode = False
     settings()
-    print("run_fun started")
-    nuclear.run(abort)
