@@ -40,3 +40,11 @@ python -m unittest discover -s src/qudi/tests -p "test_deferred_recordings.py"
 ```
 
 These checks use synthetic acquisitions. Start Qudi with the appropriate machine configuration only when ready to validate the lab workflow. Use `git pull --ff-only` on each PC to retrieve committed changes.
+
+## Review a Qinu change in Codex
+
+The repository defines a [Qinu reviewer](../.codex/agents/qinu-reviewer.toml) using GPT-6.2 Sol with high reasoning effort. Once the patch is ready, give the reviewer a fixed commit or diff.
+
+> Delegate an independent review of this Qinu diff to `qinu-reviewer`. Wait for its findings and verify them before proposing changes.
+
+The reviewer checks scheduler behavior, recording formats, and compatibility with existing run folders. It works read-only and can use offline tests or synthetic acquisitions. Its report lists findings with file and line references and identifies checks that require the lab setup.

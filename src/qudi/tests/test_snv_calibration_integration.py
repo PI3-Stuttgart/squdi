@@ -140,7 +140,7 @@ class IntegrationTests(unittest.TestCase):
     def test_queue_gui_activation_creates_calibration_docks(self):
         queue = Signals()
         queue.tt = SimpleNamespace(electron_spin=0.5, snv_frequency_mhz=221.1, setup_parameters=self.settings)
-        for method in ("remove_last_script", "set_stop_request", "add_rco", "evaluate",
+        for method in ("remove_next_script", "set_stop_request", "add_rco", "evaluate",
                        "write_standard_awg_sequences"):
             setattr(queue, method, lambda: None)
         gui = queue_gui(config={}, name="test_queue_gui", qudi_main_weakref=lambda: None)

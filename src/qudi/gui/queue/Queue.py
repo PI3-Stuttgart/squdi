@@ -174,8 +174,11 @@ class queue_gui(GuiBase):
         ]:
             getattr(getattr(self, "{}_signal".format(name)), "connect")(getattr(self, "{}_signal_emitted".format(name)))
         self._mw.selected_user_script_combo_box.currentIndexChanged.connect(self.update_selected_user_script_from_combo_box)
-        self._mw.remove_next_script_button.clicked.connect(self._queue_logic.remove_last_script)
-        self._mw.set_stop_request_button.clicked.connect(self._queue_logic.set_stop_request)
+        self._mw.remove_next_script_button.clicked.connect(self._queue_logic.remove_next_script)
+        # Set the abort event even while the logic thread is in a device call.
+        self._mw.set_stop_request_button.clicked.connect(
+            self._queue_logic.set_stop_request, QtCore.Qt.DirectConnection
+        )
         self._mw.add_to_queue_button.clicked.connect(self.add_to_queue)
         self._mw.add_rco_button.clicked.connect(self._queue_logic.add_rco)
         self._mw.evaluate_button.clicked.connect(self._queue_logic.evaluate)
@@ -184,7 +187,9 @@ class queue_gui(GuiBase):
         self._mw.user_script_folder_pushButton.clicked.connect(self.open_user_script_folder_file_dialog)
         # self.show()
         self._queue_logic.update_selected_user_script_combo_box_signal.connect(self.update_selected_user_script_combo_box)
-        self._queue_logic.update_queue_list.connect(self.update_script_queue_table_data)
+        self._queue_logic.update_queue_list.connect(
+            self.update_script_queue_table_data, QtCore.Qt.QueuedConnection
+        )
 
     def on_activate(self):
         self._deactivating = False
@@ -267,7 +272,7 @@ class queue_gui(GuiBase):
 
         try:
             if mw is not None and queue_logic is not None:
-                mw.remove_next_script_button.clicked.disconnect(queue_logic.remove_last_script)
+                mw.remove_next_script_button.clicked.disconnect(queue_logic.remove_next_script)
         except Exception:
             pass
 

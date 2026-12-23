@@ -439,8 +439,11 @@ class NuclearOPs(DataGeneration):
         if signal is not None:
             signal.emit(dict(phase=phase, **values))
 
-    def run(self, *args: Any, **kwargs: Any) -> None:
+    def run(self, abort: Any, **kwargs: Any) -> None:
         """Start either the normal measurement thread or the debug sequence."""
+        if abort.is_set():
+            return
+
         self.apply_measurement_settings()
         # Also cover scripts that rely on the run entry point rather than an explicit capture.
         self.capture_ssr_fidelity_calibration()
@@ -455,20 +458,21 @@ class NuclearOPs(DataGeneration):
         # programs stay registered, but are not eligible for reuse in this run.
         self._rf_sequence_names_this_run = set()
         self.report_data_progress("preparing")
-        self.queue.nuclear_ops_opx_utils.set_setup_parameters(self.setup_parameters)
-        self.queue.nuclear_ops_opx_utils.apply_digital_delays(self.queue.awg.qm)
+        if abort.is_set():
+            return
+
+        opx_utils = self.queue.nuclear_ops_opx_utils
+        opx_utils.set_setup_parameters(self.setup_parameters)
+        if abort.is_set():
+            return
+        opx_utils.apply_digital_delays(self.queue.awg.qm)
+        if abort.is_set():
+            return
+
         self._md = self.queue.awg.mcas_dict
-        if getattr(self, "debug_mode", False):
-            # self.run_debug_sequence(*args, **kwargs)
-
-            self.thread = threading.Thread(target=self.run_debug_sequence, args=args, kwargs=kwargs)
-            self.thread.start()
-
-        else:
-            self.thread = threading.Thread(target=self.run_measurement, args=args, kwargs=kwargs)
-            self.thread.start()
-            # Whats difference between envs/qudi/lib/threading and envs/qudi/lib/subprocess?
-            # self.run_measurement(*args, **kwargs)
+        target = self.run_debug_sequence if getattr(self, "debug_mode", False) else self.run_measurement
+        self.thread = threading.Thread(target=target, args=(abort,), kwargs=kwargs)
+        self.thread.start()
 
     def checktime(self, abort: Any) -> bool:
         """Wait within the daily local-time window; return whether we waited.
@@ -527,29 +531,45 @@ class NuclearOPs(DataGeneration):
 
     def run_measurement(self, abort: Any, **kwargs: Any) -> None:
         """Execute the main measurement loop used during normal queue operation."""
+        if abort.is_set():
+            return
 
-        self.queue.log.info("cun: NuclearOps run measurement")
-        self.init_run(**kwargs)
-        self.ensure_smiq_cw()
-
-        # Get and safe confocal positions from Qudi
-        x = self.queue.confocal.scanner_position["x"]
-        y = self.queue.confocal.scanner_position["y"]
-        z = self.queue.confocal.scanner_position["z"]
-
-        self.df_refocus_pos = pd.DataFrame(
-            OrderedDict(confocal_x=[x], confocal_y=[y], confocal_z=[z])
-        )
-
+        acquisition_setup_started = False
+        startup_counter_owned = False
+        scan_started = False
         try:
+            self.queue.log.info("cun: NuclearOps run measurement")
+            self.init_run(**kwargs)
+            if abort.is_set():
+                return
+            self.ensure_smiq_cw()
+            if abort.is_set():
+                return
+
+            position = self.queue.confocal.scanner_position
+            self.df_refocus_pos = pd.DataFrame(OrderedDict(
+                confocal_x=[position["x"]], confocal_y=[position["y"]], confocal_z=[position["z"]]
+            ))
+            if abort.is_set():
+                return
+
             # Setup gated counter
+            acquisition_setup_started = True
             self.start_histogram_recording()
+            if abort.is_set():
+                return
+            startup_counter_owned = True
             self.queue.gated_counter.set_counter()
+            if abort.is_set():
+                return
 
             # Lock laser to wavemeter if specified and not continously updated by PLE refocus
             if self.lock_laser_to_wavemeter and not self.do_ple_refocus_A1:
                 self.start_laser_lock()
+            if abort.is_set():
+                return
 
+            scan_started = True
             for idx, _ in enumerate(self.iterator()):
                 if abort.is_set():
                     break
@@ -676,6 +696,7 @@ class NuclearOPs(DataGeneration):
                         delay_ps_list=self.delay_ps_list,
                         window_ps_list=self.window_ps_list,
                     )
+                    startup_counter_owned = False
                     if abort.is_set():
                         break
 
@@ -739,40 +760,47 @@ class NuclearOPs(DataGeneration):
                 self.save()
 
         except Exception as e:
+            abort.set()
             self.queue.log.error("cun ERROR: Nuclear op failed in run measurement: %s", e)
             self.report_data_progress("failed", message=str(e))
-            abort.set()
-            self.update_current_str()
             raise
         finally:
-            # Stop even if acquisition, analysis, plotting, or saving failed.
-            # This precedes the remaining cleanup, which may itself fail.
-            try:
-                self.stop_histogram_recording()
-            except Exception:
-                self.queue.log.exception('Failed to finalize the NuclearOps histogram')
+            if startup_counter_owned:
+                try:
+                    self.queue.gated_counter.stop_timetaggers()
+                except Exception:
+                    self.queue.log.exception("Failed to stop the startup gated counter")
+            if acquisition_setup_started:
+                try:
+                    self.stop_histogram_recording()
+                except Exception:
+                    self.queue.log.exception('Failed to finalize the NuclearOps histogram')
             self.state = "idle"
-            self.mark_completed_rows_done()
-            self.data._df = data_handling.df_take_duplicate_rows(
-                self.data.df, self.iterator_df_done
-            )  # drops unfinished measurements,
-            self.pld.new_data_arrived()
-            self.update_current_str()
-            if self.session_meas_count == 0:
-                if hasattr(self.pld, "_gui"):
-                    self.pld.gui.close_gui()
-                if hasattr(self.data, "init_from_file") and self.data.init_from_file is not None:
-                    self.move_init_from_file_folder_back()
-
-            if os.path.exists(self.save_dir) and not os.listdir(self.save_dir):
-                os.rmdir(self.save_dir)
-
-            self.queue.log.info("cun: Finished function run_measurement")
             try:
-                if len(self.data.df) > 0:
-                    self.save()
+                # The iterator initializes the completed-row bookkeeping.
+                if scan_started:
+                    self.mark_completed_rows_done()
+                    if hasattr(self, "iterator_df_done"):
+                        self.data._df = data_handling.df_take_duplicate_rows(
+                            self.data.df, self.iterator_df_done
+                        )
+                    self.pld.new_data_arrived()
+                    self.update_current_str()
+                    if self.session_meas_count == 0:
+                        if hasattr(self.pld, "_gui"):
+                            self.pld.gui.close_gui()
+                        if hasattr(self.data, "init_from_file") and self.data.init_from_file is not None:
+                            self.move_init_from_file_folder_back()
+
+                    if os.path.exists(self.save_dir) and not os.listdir(self.save_dir):
+                        os.rmdir(self.save_dir)
+
+                    self.queue.log.info("cun: Finished function run_measurement")
+                    if len(self.data.df) > 0:
+                        self.save()
             finally:
-                self.stop_laser_lock()
+                if acquisition_setup_started:
+                    self.stop_laser_lock()
                 if abort.is_set():
                     self.report_data_progress("stopped")
 
@@ -791,19 +819,23 @@ class NuclearOPs(DataGeneration):
 
     def run_debug_sequence(self, abort: Any, **kwargs: Any) -> None:
         """Run the sequence in debug/simulation mode instead of live acquisition."""
-        ## Here maybe is for the simulation mode...
+        if abort.is_set():
+            return
 
-        if any([key in kwargs for key in ["iff", "init_from_file"]]):
-            raise Exception(
-                "Error: Data initialization from file (.hdf or .csv) not allwoed in sequence debug mode."
-            )
-        if len(self.parameters["sweeps"]) != 1:
-            print("cun:Debug mode, number of sweeps set to one.")
-            self.parameters["sweeps"] = [0]
-        self.init_run(**kwargs)
-        self.state = "sequence_testing"
+        initialized = False
+        awg_setup_started = False
         try:
-            # self._md.debug_mode = True
+            if "iff" in kwargs or "init_from_file" in kwargs:
+                raise ValueError("Data initialization from file is unavailable in sequence debug mode.")
+            if len(self.parameters["sweeps"]) != 1:
+                print("cun:Debug mode, number of sweeps set to one.")
+                self.parameters["sweeps"] = [0]
+            self.init_run(**kwargs)
+            initialized = True
+            if abort.is_set():
+                return
+            self.state = "sequence_testing"
+            awg_setup_started = True
             self.queue.awg.debug_mode = True
             for idx, _ in enumerate(self.iterator()):
                 if abort.is_set():
@@ -832,19 +864,24 @@ class NuclearOPs(DataGeneration):
                 )
             if not abort.is_set():
                 self.state = "sequence_ok"  # FIXME why never this reaches the state?
-        except Exception:
+        except Exception as exc:
             self.state = "sequence_debug_interrupted"
             abort.set()
+            self.report_data_progress("failed", message=str(exc))
+            if not initialized:
+                raise
             exc_type, exc_value, exc_tb = sys.exc_info()
             traceback.print_exception(exc_type, exc_value, exc_tb)
         finally:
-            # TODO do this
-            # self._md.debug_mode = False
-            self.queue.awg.stop_awgs()  # formely it was mcas_dict as the main...
-            self.update_current_str()
-            if os.path.exists(self.save_dir) and not os.listdir(self.save_dir):
-                os.rmdir(self.save_dir)
-            self.state = "idle"
+            try:
+                if awg_setup_started:
+                    self.queue.awg.stop_awgs()
+                if initialized:
+                    self.update_current_str()
+                    if os.path.exists(self.save_dir) and not os.listdir(self.save_dir):
+                        os.rmdir(self.save_dir)
+            finally:
+                self.state = "idle"
 
     def dowork(
         self,

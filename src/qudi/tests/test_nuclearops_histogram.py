@@ -154,9 +154,9 @@ class NuclearHistogramTests(unittest.TestCase):
             with self.subTest(outcome=outcome), tempfile.TemporaryDirectory() as directory:
                 logic, hist = self.make_logic()
                 abort = threading.Event()
+                counter = SimpleNamespace(set_counter=Mock(), stop_timetaggers=Mock())
                 if outcome == 'abort':
-                    abort.set()
-                counter = SimpleNamespace(set_counter=Mock())
+                    counter.set_counter.side_effect = abort.set
                 if outcome == 'error':
                     counter.set_counter.side_effect = RuntimeError('acquisition failure')
                 owner = SimpleNamespace(use_hist=True, _histogram_logic=None,

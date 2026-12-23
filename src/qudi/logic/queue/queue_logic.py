@@ -15,6 +15,7 @@ import traceback
 
 # from gui.queue.Queue import queue_gui
 from queue import Empty, Queue
+from threading import RLock, current_thread
 from typing import Any, Dict, List, Optional, Union
 
 import multiprocess
@@ -197,6 +198,8 @@ class queue_logic(GenericLogic):
         self.script_history: List[Dict[str, Any]] = []
         self.timer = QTimer(self)
         self._stop_event = multiprocess.Event()
+        self._queue_lock = RLock()
+        self._retiring_worker = None
         self._tick_in_progress = False
         self._shutting_down = False
 
@@ -241,6 +244,10 @@ class queue_logic(GenericLogic):
             return
 
         self._shutting_down = True
+        if hasattr(self, "current_script"):
+            worker = getattr(self.cun, "thread", None)
+            if worker is not None and worker.is_alive():
+                self._retiring_worker = worker
         self.gated_counter.sigAcquisitionProgress.disconnect(self.acquisition_progress.emit)
         self.log.info("Shutting down queue logic.")
 
@@ -274,12 +281,12 @@ class queue_logic(GenericLogic):
     def init_run(self) -> None:
         """Create the queue containers and start the periodic scheduler timer."""
         self.user_script_folder = r"C:\Users\yy3\git\squdi\src\qudi\UserScripts\electron_t2"  # r"C:/src/qudi/notebooks/UserScripts/electron_t2"
-        self._script_queue = ScriptQueueList(oktypes=(ScriptQueueStep), list_owner=self)
-        # ``self.q`` is the authoritative execution queue.
-        self.q = Queue()
-        if self._stop_event.is_set():
-            # A worker from a previous activation may still hold the old event.
-            self._stop_event = multiprocess.Event()
+        with self._queue_lock:
+            self._script_queue = ScriptQueueList(oktypes=(ScriptQueueStep), list_owner=self)
+            self.q = Queue()
+            if self._stop_event.is_set():
+                # The previous worker keeps its own abort event.
+                self._stop_event = multiprocess.Event()
         self.timer.start()
 
     @property
@@ -422,8 +429,6 @@ class queue_logic(GenericLogic):
             for cidx, attr_name in enumerate(["name", "pd"]):
                 out[attr_name].append(getattr(i, attr_name))
         self._script_queue_table_data = out
-        if hasattr(self, "_gui"):  # this is the problem.
-            self.gui.update_script_queue_table_data(self.script_queue_table_data)
         self.update_queue_list.emit(self.script_queue_table_data)
 
     ####################################################################################################################
@@ -477,17 +482,23 @@ class queue_logic(GenericLogic):
 
     def start_next_measurement(self) -> bool:
         """Pop the next queued task and start it through the scheduler."""
-        if self._shutting_down or hasattr(self, "current_script"):
-            return False
+        with self._queue_lock:
+            if self._shutting_down or hasattr(self, "current_script"):
+                return False
 
-        stop_request = self._stop_event
-        if stop_request.is_set():
-            return False
+            if self._retiring_worker is not None:
+                if self._retiring_worker.is_alive():
+                    return False
+                self._retiring_worker = None
 
-        try:
-            self.current_script = self.q.get_nowait()
-        except Empty:
-            return False
+            stop_request = self._stop_event
+            if stop_request.is_set():
+                return False
+
+            try:
+                self.current_script = self.q.get_nowait()
+            except Empty:
+                return False
 
         self._report_calibration_queue_status(self.current_script, "Starting calibration")
         self.acquisition_progress.emit(dict(phase="preparing", completed=0, total=0))
@@ -517,10 +528,12 @@ class queue_logic(GenericLogic):
         legacy_run = getattr(module, "run_fun", None)
         if callable(prepare):
             prepare(queue=self, **script["pd"])
+            if stop_request.is_set():
+                return
+            storage = getattr(module, "MEASUREMENT_STORAGE", None)
+            if storage is not None:
+                storage.apply(module.nuclear)
             if not stop_request.is_set():
-                storage = getattr(module, "MEASUREMENT_STORAGE", None)
-                if storage is not None:
-                    storage.apply(module.nuclear)
                 module.nuclear.run(stop_request)
         elif callable(legacy_run):
             legacy_run(stop_request, queue=self, **script["pd"])
@@ -531,16 +544,17 @@ class queue_logic(GenericLogic):
 
     def finish_measurement(self) -> None:
         """Release the active job once, even if its queue row is already gone."""
-        script = self.__dict__.pop("current_script", None)
-        if script is None:
-            return
+        with self._queue_lock:
+            script = self.__dict__.pop("current_script", None)
+            if script is None:
+                return
 
-        module_name = script["module_name"]
-        self.script_history.append(script)
-        sys.modules.pop(module_name, None)
-        self.q.task_done()
-        if self.script_queue:
-            self.script_queue.pop(0)
+            module_name = script["module_name"]
+            self.script_history.append(script)
+            sys.modules.pop(module_name, None)
+            self.q.task_done()
+            if self.script_queue:
+                self.script_queue.pop(0)
         self.log.info("Userscript %s has finished.", module_name[10:])
 
     def _set_stop_request(self) -> None:
@@ -559,33 +573,31 @@ class queue_logic(GenericLogic):
             When ``True``, preserve the currently running script as the first
             queue entry while dropping everything behind it.
         """
-        if hasattr(self, "q"):
+        removed = []
+        with self._queue_lock:
+            if not hasattr(self, "q"):
+                return
             while True:
                 try:
-                    removed = self.q.get_nowait()
+                    removed.append(self.q.get_nowait())
                 except Empty:
                     break
-                else:
-                    self._report_calibration_queue_status(removed, "Removed from queue before start")
-                    self.q.task_done()
+                self.q.task_done()
 
-        if not hasattr(self, "_script_queue"):
-            return
+            remaining_steps = []
+            if keep_current and hasattr(self, "current_script") and self.script_queue:
+                remaining_steps = [self.script_queue[0]]
 
-        remaining_steps = []
-        if keep_current and hasattr(self, "current_script") and len(self._script_queue) > 0:
-            remaining_steps = [self._script_queue[0]]
-
-        if update_gui:
-            self.script_queue.list = remaining_steps
-        else:
-            self._script_queue._list = list(remaining_steps)
-            self._script_queue_table_data = collections.OrderedDict(
-                [
-                    ("name", [step.name for step in remaining_steps]),
-                    ("pd", [step.pd for step in remaining_steps]),
-                ]
-            )
+            if update_gui:
+                self.script_queue.list = remaining_steps
+            else:
+                self._script_queue._list = remaining_steps
+                self._script_queue_table_data = collections.OrderedDict(
+                    [("name", [step.name for step in remaining_steps]),
+                     ("pd", [step.pd for step in remaining_steps])]
+                )
+        for task in removed:
+            self._report_calibration_queue_status(task, "Removed from queue before start")
 
     def set_user_script_list(self) -> None:
         """Scan the selected user-script folder and refresh the combo-box list."""
@@ -663,6 +675,11 @@ class queue_logic(GenericLogic):
         if name == "":
             return False
         try:
+            with self._queue_lock:
+                if self._shutting_down or current_thread() is self._retiring_worker:
+                    raise RuntimeError("The measurement's queue activation has ended.")
+                target_queue = self.q
+                stop_request = self._stop_event
             module_name = self.init_task(name, folder)
             task = {
                 "module_name": module_name,
@@ -671,8 +688,11 @@ class queue_logic(GenericLogic):
                 "source_mtime_ns": os.stat(self.user_script_path(name, folder)).st_mtime_ns,
                 "pd": pd,
             }
-            self.script_queue.append(ScriptQueueStep(module_name[10:], pd))
-            self.q.put(task)
+            with self._queue_lock:
+                if self._shutting_down or target_queue is not self.q or stop_request.is_set():
+                    raise RuntimeError("The queue stopped while loading the script.")
+                target_queue.put(task)
+                self.script_queue.append(ScriptQueueStep(module_name[10:], pd))
             return True
         except Exception:
             self.log.exception("Could not add script to queue: %s", name)
@@ -729,16 +749,19 @@ class queue_logic(GenericLogic):
         # else:
         #     self.get_user_script(name).evaluate(**pd)
 
-    def remove_last_script(self) -> None:
-        """Remove the most recently queued script that has not started yet."""
-        if self.q.qsize() > 0:
-            del self.script_queue[-1]
+    def remove_next_script(self) -> None:
+        """Remove the first waiting job from execution and from the queue table."""
+        with self._queue_lock:
             try:
-                self.q.get_nowait()
+                removed = self.q.get_nowait()
             except Empty:
-                pass
-            else:
-                self.q.task_done()
+                return
+
+            self.q.task_done()
+            next_row = int(hasattr(self, "current_script"))
+            if next_row < len(self.script_queue):
+                del self.script_queue[next_row]
+        self._report_calibration_queue_status(removed, "Removed from queue before start")
 
     def create_odmr(self) -> None:
 
@@ -816,7 +839,7 @@ class queue_logic(GenericLogic):
             )
 
     def set_stop_request(self) -> None:
-        """Public slot used by the queue GUI stop button."""
+        """Set the abort event and emit progress from the calling thread."""
         self._set_stop_request()
 
     def write_standard_awg_sequences(self) -> None:
